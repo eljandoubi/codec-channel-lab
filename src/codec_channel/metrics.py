@@ -1,9 +1,18 @@
 """Quality metrics, with nan and a warning when a score is undefined, and bootstraps."""
 
 import warnings
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
+import pesq
+import torch
+from pystoi import stoi
+
+SAMPLE_RATE = 16000
+UTMOS_REPO = "tarepan/SpeechMOS:v1.2.0"
+UTMOS_MODEL = "utmos22_strong"
+STOI_TOO_SHORT = "Not enough STFT frames"
 
 
 class UndefinedMetricWarning(UserWarning):
@@ -16,10 +25,14 @@ def undefined(reason: str) -> float:
     return float("nan")
 
 
-def si_sdr(ref: np.ndarray, deg: np.ndarray) -> float:
-    """Scale-invariant SDR in dB; inf for an exact copy up to scale, nan on silence."""
+def check_same_shape(ref: np.ndarray, deg: np.ndarray) -> None:
     if np.shape(ref) != np.shape(deg):
         raise ValueError(f"shapes differ: {np.shape(ref)} and {np.shape(deg)}")
+
+
+def si_sdr(ref: np.ndarray, deg: np.ndarray) -> float:
+    """Scale-invariant SDR in dB; inf for an exact copy up to scale, nan on silence."""
+    check_same_shape(ref, deg)
     s = np.asarray(ref, dtype=np.float64)
     s_hat = np.asarray(deg, dtype=np.float64)
     s = s - s.mean()
@@ -38,6 +51,73 @@ def si_sdr(ref: np.ndarray, deg: np.ndarray) -> float:
     if target_energy == 0.0:
         return float("-inf")
     return float(10.0 * np.log10(target_energy / noise_energy))
+
+
+def silent_pair(ref: np.ndarray, deg: np.ndarray, name: str) -> float | None:
+    """nan with a reason if a signal is silent, else None; the shapes must agree."""
+    check_same_shape(ref, deg)
+    if not np.any(ref):
+        return undefined(f"{name} is undefined: the reference is silent")
+    if not np.any(deg):
+        return undefined(f"{name} is undefined: the degraded signal is silent")
+    return None
+
+
+def pesq_wb(ref: np.ndarray, deg: np.ndarray) -> float:
+    """Wideband PESQ of 16 kHz signals; nan with a reason if it cannot score."""
+    problem = silent_pair(ref, deg, "PESQ")
+    if problem is not None:
+        return problem
+    try:
+        return float(pesq.pesq(SAMPLE_RATE, ref, deg, "wb"))
+    except pesq.PesqError as error:
+        reason = error.args[0]
+        if isinstance(reason, bytes):
+            reason = reason.decode(errors="replace")
+        return undefined(f"PESQ is undefined: {reason}")
+
+
+def stoi_score(ref: np.ndarray, deg: np.ndarray) -> float:
+    """STOI of 16 kHz signals; nan with a reason if too few frames of speech."""
+    problem = silent_pair(ref, deg, "STOI")
+    if problem is not None:
+        return problem
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        score = float(stoi(ref, deg, SAMPLE_RATE))
+    for item in caught:
+        if STOI_TOO_SHORT in str(item.message):
+            return undefined("STOI is undefined: too few frames of speech to score")
+        warnings.warn(item.message, item.category, stacklevel=2)
+    return score
+
+
+def load_utmos() -> Callable | None:
+    """The UTMOS predictor from the hub, or None when it cannot be loaded."""
+    try:
+        return torch.hub.load(UTMOS_REPO, UTMOS_MODEL, trust_repo=True)
+    except (OSError, RuntimeError, ImportError) as error:
+        warnings.warn(
+            f"UTMOS is not available: {type(error).__name__}",
+            UndefinedMetricWarning,
+            stacklevel=2,
+        )
+        return None
+
+
+def utmos(
+    wavs: Sequence[np.ndarray], predictor: Callable | None = None
+) -> list[float] | None:
+    """UTMOS of each 16 kHz waveform, scored one by one; None without a predictor."""
+    predictor = predictor if predictor is not None else load_utmos()
+    if predictor is None:
+        return None
+    scores = []
+    with torch.inference_mode():
+        for wav in wavs:
+            wave = torch.from_numpy(np.asarray(wav, dtype=np.float32))[None]
+            scores.append(float(predictor(wave, SAMPLE_RATE).reshape(-1)[0]))
+    return scores
 
 
 @dataclass(frozen=True)
