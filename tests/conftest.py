@@ -1,9 +1,12 @@
 import importlib.util
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+from codec_channel.codecs import random_encodec
 from codec_channel.data import SUBSETS, build_manifest
+from codec_channel.synthetic import voice_like
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -33,3 +36,13 @@ def smoke_root(tmp_path_factory, smoke_script):
 @pytest.fixture(scope="session")
 def manifests(smoke_root):
     return {subset: build_manifest(smoke_root, subset) for subset in SUBSETS}
+
+
+@pytest.fixture(scope="session")
+def encodec_model():
+    return random_encodec(seed=0)
+
+
+@pytest.fixture(scope="session")
+def utterance():
+    return voice_like(2 * 16000, np.random.default_rng(100))
