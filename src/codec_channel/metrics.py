@@ -8,6 +8,7 @@ import numpy as np
 import pesq
 import torch
 from pystoi import stoi
+from scipy import signal
 
 SAMPLE_RATE = 16000
 UTMOS_REPO = "tarepan/SpeechMOS:v1.2.0"
@@ -61,6 +62,17 @@ def silent_pair(ref: np.ndarray, deg: np.ndarray, name: str) -> float | None:
     if not np.any(deg):
         return undefined(f"{name} is undefined: the degraded signal is silent")
     return None
+
+
+def alignment_lag(ref: np.ndarray, deg: np.ndarray) -> int:
+    """Delay in samples of deg after ref at the highest cross-correlation."""
+    check_same_shape(ref, deg)
+    r = np.asarray(ref, dtype=np.float64)
+    d = np.asarray(deg, dtype=np.float64)
+    if not r.any() or not d.any():
+        raise ValueError("cannot align a silent signal")
+    correlation = signal.correlate(d, r, mode="full", method="fft")
+    return int(signal.correlation_lags(len(d), len(r))[np.argmax(correlation)])
 
 
 def pesq_wb(ref: np.ndarray, deg: np.ndarray) -> float:

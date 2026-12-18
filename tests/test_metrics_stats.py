@@ -5,6 +5,7 @@ import pytest
 
 from codec_channel.metrics import (
     UndefinedMetricWarning,
+    alignment_lag,
     group_bootstrap_mean,
     group_replicates,
     paired_bootstrap,
@@ -138,3 +139,23 @@ def test_lengths_must_agree():
         paired_bootstrap(np.zeros(3), np.zeros(4), np.zeros(3))
     with pytest.raises(ValueError, match="group labels"):
         group_bootstrap_mean(np.zeros(3), np.zeros(4))
+
+
+def test_the_lag_is_the_delay_of_the_degraded_signal_after_the_reference():
+    x = np.random.default_rng(0).standard_normal(2000)
+    delayed = np.concatenate([np.zeros(5), x[:-5]])
+    advanced = np.concatenate([x[3:], np.zeros(3)])
+    assert alignment_lag(x, delayed) == 5
+    assert alignment_lag(x, advanced) == -3
+    assert alignment_lag(x, 0.5 * delayed) == 5
+    assert alignment_lag(x, x) == 0
+
+
+def test_the_lag_needs_signals_of_one_length_and_neither_silent():
+    x = np.random.default_rng(1).standard_normal(100)
+    with pytest.raises(ValueError, match="shapes differ"):
+        alignment_lag(x, x[:-1])
+    with pytest.raises(ValueError, match="silent"):
+        alignment_lag(x, np.zeros(100))
+    with pytest.raises(ValueError, match="silent"):
+        alignment_lag(np.zeros(100), x)

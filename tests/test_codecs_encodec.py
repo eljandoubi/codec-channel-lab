@@ -14,6 +14,7 @@ from codec_channel.codecs import (
     fit_length,
     lost_frames,
     random_encodec,
+    state_dict_sha256,
 )
 from codec_channel.conditions import CONDITIONS, Condition, pair_seed
 from codec_channel.degrade import add_noise, telephone
@@ -342,3 +343,30 @@ def test_input_only_reports_no_bitrate_and_no_packets(utterance):
     result = InputOnly().process_full(utterance, LOSS30, 0)
     assert (result.kbps, result.n_packets, result.n_lost) == (None, 0, 0)
     assert np.array_equal(result.wav, utterance)
+
+
+def test_the_state_dict_digest_follows_the_documented_byte_layout():
+    # sha256 of b'b|torch.int64|(1,)|' + 8 bytes, then b'w|torch.float32|(2,)|' + 8
+    # bytes, little endian, computed outside the package
+    expected = "e863dd120a85b5a35dc3fed3088b6353964ea5a5bd09530a266b1a85a6db9b07"
+    state = {"w": torch.tensor([1.0, 2.0]), "b": torch.tensor([3])}
+    assert state_dict_sha256(state) == expected
+    assert state_dict_sha256(dict(reversed(state.items()))) == expected
+
+
+def test_the_state_dict_digest_changes_with_a_value_a_dtype_a_shape_or_a_name():
+    base = {"w": torch.tensor([1.0, 2.0])}
+    digests = {
+        state_dict_sha256(base),
+        state_dict_sha256({"w": torch.tensor([1.0, 2.5])}),
+        state_dict_sha256({"w": torch.tensor([1.0, 2.0], dtype=torch.float64)}),
+        state_dict_sha256({"w": torch.tensor([[1.0, 2.0]])}),
+        state_dict_sha256({"v": torch.tensor([1.0, 2.0])}),
+    }
+    assert len(digests) == 5
+
+
+def test_the_state_dict_digest_of_a_model_is_stable_and_seed_dependent():
+    a = state_dict_sha256(random_encodec(1).decoder.state_dict())
+    assert a == state_dict_sha256(random_encodec(1).decoder.state_dict())
+    assert a != state_dict_sha256(random_encodec(2).decoder.state_dict())

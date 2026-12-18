@@ -1,8 +1,9 @@
 """Codecs under test: EnCodec with four receiver modes, and the input itself."""
 
+import hashlib
 import importlib
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -293,6 +294,16 @@ class OpusCodec:
         pool: Sequence[np.ndarray] | None = None,
     ) -> np.ndarray:
         return self.process_full(wav16k, condition, rng_seed, pool).wav
+
+
+def state_dict_sha256(state: Mapping[str, torch.Tensor]) -> str:
+    """SHA-256 over the sorted names, dtypes, shapes and raw values of the tensors."""
+    digest = hashlib.sha256()
+    for name in sorted(state):
+        tensor = state[name].detach().cpu().contiguous()
+        digest.update(f"{name}|{tensor.dtype}|{tuple(tensor.shape)}|".encode())
+        digest.update(tensor.numpy().tobytes())
+    return digest.hexdigest()
 
 
 def load_encodec(device: str = "cpu") -> EncodecModel:

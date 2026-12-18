@@ -3,7 +3,6 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from scipy import signal
 
 from codec_channel import codecs
 from codec_channel.channel import n_packets
@@ -14,6 +13,7 @@ from codec_channel.codecs import (
     load_opuslib,
 )
 from codec_channel.conditions import CONDITIONS, Condition
+from codec_channel.metrics import alignment_lag
 from codec_channel.synthetic import voice_like
 
 LOOKAHEAD = 104
@@ -27,14 +27,14 @@ class FakeOpusError(Exception):
     pass
 
 
-def make_fake_lib():
+def make_fake_lib(reported_lookahead=LOOKAHEAD):
     """A lossless stand-in for opuslib whose decoder delays the audio by LOOKAHEAD."""
     # a packet is a header byte and the PCM samples; an empty packet decodes to a
     # block of MARKER and a packet with another header is refused
     log = SimpleNamespace(encoders=[], decoders=[])
 
     class Encoder:
-        lookahead = LOOKAHEAD
+        lookahead = reported_lookahead
         inband_fec = 0
 
         def __init__(self, fs, channels, application):
@@ -93,6 +93,14 @@ def test_a_lossless_codec_with_a_delay_comes_back_aligned_and_the_same_length(fa
         assert out.shape == (n,)
         # with the delay of 104 samples removed, sample i out is sample i in
         assert np.allclose(out, quantised(x), atol=1e-9)
+        assert alignment_lag(x, out) == 0
+
+
+def test_a_lookahead_that_is_not_removed_shows_up_as_a_lag_of_the_delay():
+    wrong = make_fake_lib(reported_lookahead=0)
+    x = voice_like(16000, np.random.default_rng(6))
+    out = OpusCodec(6000, lib=wrong).process(x, CONDITIONS["clean"], 0)
+    assert alignment_lag(x, out) == LOOKAHEAD
 
 
 def test_the_encoder_is_mono_16k_voip_constant_bitrate_complexity_10(fake):
@@ -228,18 +236,12 @@ def tone():
     return voice_like(2 * 16000, np.random.default_rng(7))
 
 
-def lag_of_best_match(x, y):
-    """Shift in samples that best aligns y to x, by cross-correlation."""
-    full = signal.correlate(y.astype(np.float64), x.astype(np.float64), method="fft")
-    return int(np.argmax(full)) - (len(x) - 1)
-
-
 def test_libopus_output_is_time_aligned_with_the_input(real, tone):
     # libopus aligns to the sample or one off; without the compensation the lag is 104
     for bitrate in (6000, 12000):
         out = OpusCodec(bitrate, lib=real).process(tone, CONDITIONS["clean"], 0)
         assert out.shape == tone.shape
-        assert abs(lag_of_best_match(tone, out)) <= 1
+        assert abs(alignment_lag(tone, out)) <= 1
 
 
 def test_libopus_bitrate_is_close_to_the_request(real, tone):
