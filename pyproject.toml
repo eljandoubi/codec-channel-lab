@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "codec-channel-lab"
+version = "0.1.0"
+description = "Neural speech codecs on damaged bitstreams and degraded recordings, with a receiver-side fix."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "numpy",
+    "scipy",
+    "soundfile",
+    "torch>=2.1",
+    "torchaudio>=2.1",
+    "encodec>=0.1.1",
+    "pesq",
+    "pystoi",
+    "matplotlib",
+]
+
+[project.optional-dependencies]
+opus = ["opuslib"]
+dev = ["pytest", "ruff"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 88
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+filterwarnings = [
+    "ignore:.*weight_norm.*:FutureWarning",
+    "ignore:.*TF32 acceleration on top of oneDNN.*:UserWarning",
+]
