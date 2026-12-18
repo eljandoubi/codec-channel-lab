@@ -124,3 +124,16 @@ def test_a_crop_past_the_end_of_its_file_is_an_error(smoke_root, manifests):
     crop = Crop(u, u.n_samples - 10, 100)
     with pytest.raises(ValueError, match="past the end"):
         load_crops(smoke_root, [crop], "train")
+
+
+@pytest.mark.parametrize(
+    ("shape", "rate", "message"),
+    [((800, 2), 16000, "2 channels"), ((800,), 8000, "8000 Hz")],
+)
+def test_a_file_that_is_not_16k_mono_is_refused(tmp_path, shape, rate, message):
+    folder = tmp_path / "LibriSpeech" / "train-clean-100" / "7" / "8"
+    folder.mkdir(parents=True)
+    sf.write(folder / "7-8-0000.flac", np.zeros(shape, dtype="float32"), rate)
+    u = Utterance("7-8-0000", "7", "train-clean-100", 0.05)
+    with pytest.raises(ValueError, match=message):
+        read_audio(tmp_path, u, "train")

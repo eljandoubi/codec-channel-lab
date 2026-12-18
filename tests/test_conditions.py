@@ -178,6 +178,14 @@ def test_conditions_that_do_not_touch_the_input_return_it_unchanged(cid, speech)
     assert np.array_equal(CONDITIONS[cid].degrade_input(speech, seed=9), speech)
 
 
+@pytest.mark.parametrize("cid", list(CONDITIONS))
+def test_the_degraded_input_is_always_a_new_array_of_the_same_length(cid, speech, pool):
+    out = CONDITIONS[cid].degrade_input(speech, seed=10, pool=pool)
+    assert out.shape == speech.shape
+    assert out is not speech
+    assert not np.shares_memory(out, speech)
+
+
 def test_the_pair_seed_is_the_hash_of_base_seed_utterance_and_condition_ids():
     condition = CONDITIONS["loss10"]
     expected = stable_seed(7, "1089-134686-0000", "loss10")

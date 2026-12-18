@@ -52,7 +52,7 @@ class Condition:
     def degrade_input(
         self, x: np.ndarray, seed: int, pool: Sequence[np.ndarray] | None = None
     ) -> np.ndarray:
-        """The utterance after the condition's input degradation, if it has one."""
+        """A new array: the utterance after its input degradation, if any."""
         rng = substream(seed, "input")
         if self.kind in ("noise", "noise_loss"):
             return add_noise(x, self.params["snr_db"], self.params["noise"], rng, pool)
@@ -60,7 +60,7 @@ class Condition:
             return reverb(x, self.params["rt60"], rng)
         if self.kind == "telephone":
             return telephone(x)
-        return x
+        return np.array(x, copy=True)
 
     def loss_mask(self, n_packets: int, seed: int) -> np.ndarray:
         """Boolean mask over the packets, True where lost; all False without loss."""

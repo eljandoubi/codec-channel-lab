@@ -250,6 +250,8 @@ def read_audio(
         raise ValueError(
             f"{utterance.id} is sampled at {rate} Hz, not {SAMPLE_RATE} Hz"
         )
+    if wav.ndim != 1:
+        raise ValueError(f"{utterance.id} has {wav.shape[1]} channels, not one")
     return wav
 
 

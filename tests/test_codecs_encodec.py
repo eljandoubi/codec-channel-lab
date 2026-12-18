@@ -1,4 +1,5 @@
 import copy
+import math
 
 import numpy as np
 import pytest
@@ -13,6 +14,7 @@ from codec_channel.codecs import (
     conceal,
     fit_length,
     lost_frames,
+    match_output_level,
     random_encodec,
     state_dict_sha256,
 )
@@ -139,6 +141,42 @@ def test_the_random_model_is_a_function_of_its_seed():
         a.state_dict()["decoder.model.0.conv.conv.weight_v"],
         c.state_dict()["decoder.model.0.conv.conv.weight_v"],
     )
+
+
+def test_convolution_weights_are_he_normal_and_every_bias_is_zero(encodec_model):
+    convs = [
+        m
+        for m in encodec_model.modules()
+        if isinstance(m, nn.Conv1d | nn.ConvTranspose1d)
+    ]
+    assert len(convs) > 20
+    assert all(not m.bias.any() for m in convs if m.bias is not None)
+    lstm_biases = [p for name, p in encodec_model.named_parameters() if "bias_" in name]
+    assert len(lstm_biases) == 8
+    assert not any(p.any() for p in lstm_biases)
+    # He normal: standard deviation sqrt(2 / fan in); a transposed convolution
+    # sees in_channels * kernel / stride inputs per output sample
+    first = next(m for m in encodec_model.decoder.modules() if isinstance(m, nn.Conv1d))
+    up = next(
+        m for m in encodec_model.decoder.modules() if isinstance(m, nn.ConvTranspose1d)
+    )
+    fan_first = first.in_channels * first.kernel_size[0]
+    fan_up = up.in_channels * up.kernel_size[0] // up.stride[0]
+    assert first.weight_v.std().item() == pytest.approx(
+        math.sqrt(2 / fan_first), rel=0.03
+    )
+    assert up.weight_v.std().item() == pytest.approx(math.sqrt(2 / fan_up), rel=0.03)
+
+
+def test_the_output_level_matches_the_probe_at_6_kbps():
+    model = random_encodec(4)
+    probe = voice_like(48000, np.random.default_rng(9), 24000)
+    wav = torch.from_numpy(probe)[None, None]
+    match_output_level(model, wav)
+    with torch.inference_mode():
+        model.set_target_bandwidth(6.0)
+        out = model.decode(model.encode(wav))
+    assert rms(out.numpy()) == pytest.approx(rms(probe), rel=1e-4)
 
 
 def test_the_random_model_gives_varied_codes_and_an_output_at_the_input_level(

@@ -312,7 +312,7 @@ def load_encodec(device: str = "cpu") -> EncodecModel:
 
 
 def he_initialise(model: EncodecModel) -> None:
-    """Weights that keep the scale of the signal through every layer, biases at zero."""
+    """He-normal weights for every convolution, zero for every bias."""
     for module in model.modules():
         if isinstance(module, nn.Conv1d | nn.ConvTranspose1d) and hasattr(
             module, "weight_v"
