@@ -1,9 +1,10 @@
 """Codecs under test: EnCodec with four receiver modes, and the input itself."""
 
+import importlib
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 import torch
@@ -11,7 +12,7 @@ import torchaudio.functional as taf
 from encodec import EncodecModel
 from torch import nn
 
-from codec_channel.channel import n_packets
+from codec_channel.channel import PACKET_SAMPLES_16K, n_packets
 from codec_channel.conditions import Condition
 from codec_channel.synthetic import voice_like
 
@@ -19,6 +20,8 @@ SAMPLE_RATE = 16000
 CODEC_RATE = 24000
 FRAMES_PER_PACKET = 3
 MODES = ("zero", "repeat", "interp", "ft")
+PACKET_SECONDS = PACKET_SAMPLES_16K / SAMPLE_RATE
+OPUS_COMPLEXITY = 10
 
 
 @dataclass(frozen=True)
@@ -182,6 +185,105 @@ class InputOnly:
         pool: Sequence[np.ndarray] | None = None,
     ) -> Processed:
         return Processed(condition.degrade_input(wav16k, rng_seed, pool), None, 0, 0)
+
+    def process(
+        self,
+        wav16k: np.ndarray,
+        condition: Condition,
+        rng_seed: int,
+        pool: Sequence[np.ndarray] | None = None,
+    ) -> np.ndarray:
+        return self.process_full(wav16k, condition, rng_seed, pool).wav
+
+
+class OpusUnavailable(RuntimeError):
+    """The opuslib package or libopus cannot be loaded."""
+
+
+def load_opuslib() -> Any:
+    """Import opuslib when it is needed: it raises a bare Exception without libopus."""
+    try:
+        return importlib.import_module("opuslib")
+    except Exception as error:
+        raise OpusUnavailable(f"opuslib cannot be loaded: {error}") from error
+
+
+def decode_or_conceal(
+    decoder: Any, data: bytes, error_type: type[Exception]
+) -> np.ndarray:
+    """One 40 ms packet of int16 samples; an empty or refused packet is concealed."""
+    try:
+        raw = decoder.decode(data, PACKET_SAMPLES_16K)
+    except error_type:
+        raw = decoder.decode(b"", PACKET_SAMPLES_16K)
+    return fit_length(np.frombuffer(raw, dtype=np.int16), PACKET_SAMPLES_16K)
+
+
+class OpusCodec:
+    """libopus at a constant bitrate with 40 ms packets and its own concealment."""
+
+    def __init__(self, bitrate_bps: int, lib: Any = None) -> None:
+        self.lib = lib if lib is not None else load_opuslib()
+        self.bitrate_bps = bitrate_bps
+        self.bitrate_kbps = bitrate_bps / 1000
+        self.name = f"opus{bitrate_bps // 1000}"
+
+    def new_encoder(self) -> Any:
+        """A mono 16 kHz VOIP encoder at a constant bitrate."""
+        encoder = self.lib.Encoder(SAMPLE_RATE, 1, self.lib.APPLICATION_VOIP)
+        encoder.bitrate = self.bitrate_bps
+        encoder.vbr = 0
+        encoder.complexity = OPUS_COMPLEXITY
+        return encoder
+
+    def settings(self) -> dict[str, int]:
+        """The encoder settings read back from libopus, for the result files."""
+        encoder = self.new_encoder()
+        return {
+            "bitrate_bps": encoder.bitrate,
+            "vbr": encoder.vbr,
+            "complexity": encoder.complexity,
+            "inband_fec": encoder.inband_fec,
+            "lookahead": encoder.lookahead,
+            "frame_samples": PACKET_SAMPLES_16K,
+        }
+
+    def process_full(
+        self,
+        wav16k: np.ndarray,
+        condition: Condition,
+        rng_seed: int,
+        pool: Sequence[np.ndarray] | None = None,
+    ) -> Processed:
+        """Degrade, encode in 640-sample packets, damage them, decode, align."""
+        x = condition.degrade_input(wav16k, rng_seed, pool)
+        n = len(x)
+        encoder = self.new_encoder()
+        decoder = self.lib.Decoder(SAMPLE_RATE, 1)
+        lookahead = encoder.lookahead
+        total = n_packets(n + lookahead)
+        pcm = np.zeros(total * PACKET_SAMPLES_16K, dtype=np.int16)
+        pcm[:n] = np.clip(
+            np.round(np.asarray(x, dtype=np.float64) * 32768), -32768, 32767
+        )
+        sent = [
+            encoder.encode(
+                pcm[i : i + PACKET_SAMPLES_16K].tobytes(), PACKET_SAMPLES_16K
+            )
+            for i in range(0, len(pcm), PACKET_SAMPLES_16K)
+        ]
+        lost = condition.loss_mask(total, rng_seed)
+        received = condition.flip_packets(sent, rng_seed)
+        decoded = [
+            decode_or_conceal(decoder, b"" if lost[k] else packet, self.lib.OpusError)
+            for k, packet in enumerate(received)
+        ]
+        wav = (
+            np.concatenate(decoded)[lookahead : lookahead + n].astype(np.float32)
+            / 32768
+        )
+        kbps = 8 * sum(len(p) for p in sent) / (total * PACKET_SECONDS) / 1000
+        return Processed(fit_length(wav, n), kbps, total, int(lost.sum()))
 
     def process(
         self,
