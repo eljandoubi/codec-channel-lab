@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from codec_channel.data import SUBSETS, build_manifest
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 
@@ -19,5 +21,15 @@ def smoke_script():
 
 
 @pytest.fixture(scope="session")
+def audit_script():
+    return load_script("audit_split")
+
+
+@pytest.fixture(scope="session")
 def smoke_root(tmp_path_factory, smoke_script):
     return smoke_script.make_tree(tmp_path_factory.mktemp("librispeech"))
+
+
+@pytest.fixture(scope="session")
+def manifests(smoke_root):
+    return {subset: build_manifest(smoke_root, subset) for subset in SUBSETS}

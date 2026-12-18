@@ -1,9 +1,11 @@
 """LibriSpeech manifests and the evaluation set."""
 
 import hashlib
+import itertools
 import json
 import re
-from collections.abc import Iterable, Sequence
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -102,6 +104,93 @@ def read_manifest(path: Path) -> list[Utterance]:
     if ids_sha256(u.id for u in utterances) != payload["ids_sha256"]:
         raise ValueError(f"{path}: the id digest does not match the list")
     return utterances
+
+
+def load_manifest(root: Path, subset: str) -> list[Utterance]:
+    """Read ROOT/manifest_<subset>.json if it exists, else walk the tree."""
+    path = Path(root) / f"manifest_{subset}.json"
+    return read_manifest(path) if path.exists() else build_manifest(root, subset)
+
+
+@dataclass(frozen=True)
+class AuditReport:
+    speakers: dict[str, list[str]]
+    ids: dict[str, list[str]]
+    eval_ids: list[str]
+    problems: list[str]
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+def duplicates(values: Iterable[str]) -> list[str]:
+    """The values that occur more than once, sorted."""
+    return sorted(v for v, count in Counter(values).items() if count > 1)
+
+
+def audit_split(
+    manifests: Mapping[str, Sequence[Utterance]], eval_set: Sequence[Utterance]
+) -> AuditReport:
+    """Check that subsets share no speaker or id and eval_set sits in test-clean."""
+    problems = []
+    ids = {s: sorted(u.id for u in us) for s, us in manifests.items()}
+    speakers = {
+        s: sorted({u.speaker for u in us}, key=int) for s, us in manifests.items()
+    }
+    for subset, utterances in manifests.items():
+        problems += [
+            f"{subset}: id {i} is listed twice" for i in duplicates(ids[subset])
+        ]
+        problems += [
+            f"{subset}: {u.id} carries the subset label {u.subset}"
+            for u in utterances
+            if u.subset != subset
+        ]
+    for first, second in itertools.combinations(manifests, 2):
+        shared_speakers = set(speakers[first]) & set(speakers[second])
+        shared_ids = set(ids[first]) & set(ids[second])
+        problems += [
+            f"speaker {s} is in {first} and {second}" for s in sorted(shared_speakers)
+        ]
+        problems += [f"id {i} is in {first} and {second}" for i in sorted(shared_ids)]
+    listed = set(ids.get(EVAL_SUBSET, ()))
+    for u in eval_set:
+        if u.subset != EVAL_SUBSET:
+            problems.append(
+                f"evaluation file {u.id} is in {u.subset}, not {EVAL_SUBSET}"
+            )
+        elif u.id not in listed:
+            problems.append(
+                f"evaluation file {u.id} is not in the {EVAL_SUBSET} manifest"
+            )
+    eval_ids = sorted(u.id for u in eval_set)
+    problems += [f"evaluation file {i} is listed twice" for i in duplicates(eval_ids)]
+    return AuditReport(speakers, ids, eval_ids, problems)
+
+
+def format_audit(report: AuditReport, all_ids: bool = False) -> str:
+    """Speakers and id digest of each subset, the evaluation ids and the verdict."""
+    lines = []
+    for subset, speakers in report.speakers.items():
+        ids = report.ids[subset]
+        lines.append(
+            f"{subset}: {len(speakers)} speakers, {len(ids)} utterances, "
+            f"ids sha256 {ids_sha256(ids)}"
+        )
+        lines.append("  speakers: " + " ".join(speakers))
+        if all_ids:
+            lines.append("  ids: " + " ".join(ids))
+    lines.append(
+        f"evaluation set: {len(report.eval_ids)} utterances, "
+        f"ids sha256 {ids_sha256(report.eval_ids)}"
+    )
+    lines.append("  ids: " + " ".join(report.eval_ids))
+    lines += [f"PROBLEM {p}" for p in report.problems]
+    lines.append(
+        "OK" if report.ok else f"FAILED with {len(report.problems)} problem(s)"
+    )
+    return "\n".join(lines)
 
 
 def select_eval_set(

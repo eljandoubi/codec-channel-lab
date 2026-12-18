@@ -7,18 +7,9 @@ from codec_channel.data import (
     CropSampler,
     SplitError,
     Utterance,
-    build_manifest,
     load_crops,
     read_audio,
 )
-
-
-@pytest.fixture(scope="module")
-def manifests(smoke_root):
-    return {
-        subset: build_manifest(smoke_root, subset)
-        for subset in ("train-clean-100", "dev-clean", "test-clean")
-    }
 
 
 def utt(n, duration, subset="train-clean-100"):
