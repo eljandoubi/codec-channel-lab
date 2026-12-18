@@ -10,9 +10,12 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from codec_channel.channel import stable_seed
+
 SAMPLE_RATE = 16000
 SUBSETS = ("train-clean-100", "dev-clean", "test-clean")
 EVAL_SUBSET = "test-clean"
+PURPOSE_SUBSET = {"train": "train-clean-100", "valid": "dev-clean", "eval": EVAL_SUBSET}
 ID_PATTERN = re.compile(r"(\d+)-(\d+)-(\d+)")
 
 
@@ -31,6 +34,10 @@ class Utterance:
     @property
     def chapter(self) -> str:
         return self.id.split("-")[1]
+
+    @property
+    def n_samples(self) -> int:
+        return round(self.duration * SAMPLE_RATE)
 
     @property
     def path(self) -> str:
@@ -122,3 +129,86 @@ def select_eval_set(
         if len(chosen) >= n:
             break
     return sorted(chosen[:n], key=lambda u: u.id)
+
+
+class SplitError(ValueError):
+    """A file was requested for a purpose that its subset does not serve."""
+
+
+def check_split(utterance: Utterance, purpose: str) -> None:
+    """Raise SplitError unless the utterance may be read for the purpose."""
+    if purpose not in PURPOSE_SUBSET:
+        raise ValueError(
+            f"unknown purpose {purpose!r}, use one of {list(PURPOSE_SUBSET)}"
+        )
+    allowed = PURPOSE_SUBSET[purpose]
+    if utterance.subset != allowed:
+        raise SplitError(
+            f"refusing to read {utterance.id} ({utterance.subset}) for {purpose}: "
+            f"{purpose} reads {allowed} only"
+        )
+
+
+def read_audio(
+    root: Path, utterance: Utterance, purpose: str, start: int = 0, frames: int = -1
+) -> np.ndarray:
+    """Read frames samples from sample start as mono float32 at 16 kHz."""
+    check_split(utterance, purpose)
+    wav, rate = sf.read(
+        Path(root) / utterance.path, start=start, frames=frames, dtype="float32"
+    )
+    if rate != SAMPLE_RATE:
+        raise ValueError(
+            f"{utterance.id} is sampled at {rate} Hz, not {SAMPLE_RATE} Hz"
+        )
+    return wav
+
+
+@dataclass(frozen=True)
+class Crop:
+    utterance: Utterance
+    start: int
+    length: int
+
+
+class CropSampler:
+    """Fixed-length crops from the long enough utterances of one manifest."""
+
+    def __init__(
+        self, manifest: Sequence[Utterance], purpose: str, crop_seconds: float = 1.0
+    ) -> None:
+        for u in manifest:
+            check_split(u, purpose)
+        self.length = round(crop_seconds * SAMPLE_RATE)
+        self.pool = sorted(
+            (u for u in manifest if u.n_samples >= self.length), key=lambda u: u.id
+        )
+        if not self.pool:
+            raise ValueError(f"no utterance is as long as {crop_seconds} s")
+
+    def draw(self, n: int, *key: str | int) -> list[Crop]:
+        """n crops drawn with a generator seeded by key."""
+        rng = np.random.default_rng(stable_seed(*key))
+        picks = rng.choice(len(self.pool), size=n, replace=len(self.pool) < n)
+        crops = []
+        for i in picks:
+            u = self.pool[i]
+            start = int(rng.integers(0, u.n_samples - self.length + 1))
+            crops.append(Crop(u, start, self.length))
+        return crops
+
+    def batch(self, seed: int, step: int, batch_size: int = 16) -> list[Crop]:
+        """The crops of one training step, a function of the pool, seed and step."""
+        return self.draw(batch_size, "batch", seed, step)
+
+    def fixed(self, n: int = 64, seed: int = 0) -> list[Crop]:
+        """A fixed set of crops, for validation: a function of the pool and the seed."""
+        return self.draw(n, "fixed", seed)
+
+
+def load_crops(root: Path, crops: Sequence[Crop], purpose: str) -> np.ndarray:
+    """Read the crops into an array of shape (len(crops), length), float32."""
+    rows = [read_audio(root, c.utterance, purpose, c.start, c.length) for c in crops]
+    if any(len(row) != c.length for row, c in zip(rows, crops, strict=True)):
+        raise ValueError("a crop reaches past the end of its file")
+    return np.stack(rows)
