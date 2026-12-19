@@ -88,9 +88,9 @@ def test_the_control_differs_from_the_fine_tune_only_in_its_damage(runs):
 
 def test_the_control_starts_at_its_own_optimum(runs):
     control = runs["ftclean"]
-    # on clean tokens the student equals the teacher: the loss and its gradient are
-    # exactly zero, so the first update is weight decay alone
-    assert control["train_loss"][0] == 0.0
+    # on clean tokens the student equals the teacher up to rounding, which is 2e-6
+    # on Linux CPU kernels and exactly zero on others
+    assert control["train_loss"][0] < 1e-5
     assert control["train_loss"][1] < 1e-3
 
 

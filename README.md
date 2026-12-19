@@ -83,7 +83,7 @@ chan-figures --data data --limit-utts 60
 
 The draws are `Condition` objects and the damage goes through `damage_stream`, the function `EncodecCodec` uses at test time, so training and evaluation share one damage path.
 
-**Control.** `--damage none` keeps the crops, the batch order, the steps, the schedule, the loss and the seed, and changes only the damage applied to the tokens. The result files carry a digest of every crop to show it, and the report flags a pair whose settings differ. On undamaged tokens the student equals the teacher, so the loss starts at zero and the control decoder moves away from the original only through the optimizer. It shows what the procedure does by itself.
+**Control.** `--damage none` keeps the crops, the batch order, the steps, the schedule, the loss and the seed, and changes only the damage applied to the tokens. The result files carry a digest of every crop to show it, and the report flags a pair whose settings differ. On undamaged tokens the student equals the teacher, so the loss starts at zero up to rounding (below 1e-5) and the control decoder moves away from the original only through the optimizer. It shows what the procedure does by itself.
 
 **Validation and checkpoints.** Every 500 steps the loss is measured on the 64 fixed dev-clean crops with fixed damage seeds from the same mixture; the value at step 0 is kept as a baseline. The saved decoder is the one with the lowest validation loss among the trained steps, and the control is chosen by the same rule on the same damaged crops. Nothing is chosen on test-clean. At step 0 a parity check stops the run unless the student equals the teacher on undamaged tokens in fp32 (loss below 1e-6). A resumed run equals an uninterrupted one, which a test checks on CPU.
 
