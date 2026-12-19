@@ -21,6 +21,7 @@ def make_fake_lib(reported_lookahead=LOOKAHEAD):
     class Encoder:
         lookahead = reported_lookahead
         inband_fec = 0
+        dtx = 0
 
         def __init__(self, fs, channels, application):
             self.fs, self.channels, self.application = fs, channels, application

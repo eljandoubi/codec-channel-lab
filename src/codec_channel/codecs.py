@@ -242,11 +242,16 @@ class OpusCodec:
         self.name = f"opus{bitrate_bps // 1000}"
 
     def new_encoder(self) -> Any:
-        """A mono 16 kHz VOIP encoder at a constant bitrate."""
+        """A mono 16 kHz VOIP encoder at a constant bitrate, with FEC and DTX off."""
         encoder = self.lib.Encoder(SAMPLE_RATE, 1, self.lib.APPLICATION_VOIP)
         encoder.bitrate = self.bitrate_bps
         encoder.vbr = 0
         encoder.complexity = OPUS_COMPLEXITY
+        # opuslib 3.0.1 cannot write these two switches (its setters drop the value
+        # or call the getter), so they are read back: libopus starts with both off
+        for name in ("inband_fec", "dtx"):
+            if getattr(encoder, name) != 0:
+                raise RuntimeError(f"the libopus encoder starts with {name} on")
         return encoder
 
     def settings(self) -> dict[str, int]:
@@ -260,6 +265,14 @@ class OpusCodec:
             "lookahead": encoder.lookahead,
             "frame_samples": PACKET_SAMPLES_16K,
         }
+
+    def details(self) -> dict[str, Any]:
+        """What else the encoder reports: the DTX switch and the libopus version."""
+        try:
+            version = self.lib.api.info.get_version_string().decode()
+        except Exception:
+            version = "unknown"
+        return {"dtx": self.new_encoder().dtx, "libopus": version}
 
     def process_full(
         self,

@@ -1,4 +1,5 @@
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -75,6 +76,26 @@ def test_the_codec_reports_its_settings_as_read_back_from_the_encoder(fake):
         "lookahead": LOOKAHEAD,
         "frame_samples": 640,
     }
+
+
+@pytest.mark.parametrize("switch", ["inband_fec", "dtx"])
+def test_an_encoder_that_starts_with_fec_or_dtx_on_is_refused(fake, switch):
+    setattr(fake.Encoder, switch, 1)
+    with pytest.raises(RuntimeError, match=f"starts with {switch} on"):
+        OpusCodec(6000, lib=fake).process(
+            voice_like(3000, np.random.default_rng(0)), CONDITIONS["clean"], 0
+        )
+    with pytest.raises(RuntimeError, match=f"starts with {switch} on"):
+        OpusCodec(6000, lib=fake).settings()
+
+
+def test_the_codec_reports_the_dtx_switch_and_the_libopus_version(fake):
+    codec = OpusCodec(6000, lib=fake)
+    assert codec.details() == {"dtx": 0, "libopus": "unknown"}
+    fake.api = SimpleNamespace(
+        info=SimpleNamespace(get_version_string=lambda: b"libopus 1.4")
+    )
+    assert codec.details() == {"dtx": 0, "libopus": "libopus 1.4"}
 
 
 @pytest.mark.parametrize(
