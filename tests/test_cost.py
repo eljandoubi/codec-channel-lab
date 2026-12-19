@@ -1,5 +1,4 @@
 import math
-from types import SimpleNamespace
 
 import pytest
 import torch
@@ -17,6 +16,7 @@ from codec_channel.cost import (
     opus_rtf,
     real_time_factor,
 )
+from fake_opus import make_fake_lib
 
 
 def textbook_macs(module, x):
@@ -118,6 +118,17 @@ def test_the_macs_of_the_encoder_and_decoder_equal_the_sum_over_their_layers(
     )
 
 
+@pytest.mark.parametrize("n_q", [2, 4, 8])
+def test_the_whole_encode_call_adds_the_search_of_the_nearest_codebook_entry(
+    encodec_model, n_q
+):
+    network = encoder_gmac_per_second(encodec_model, seconds=1.0)
+    whole = encoder_gmac_per_second(encodec_model, seconds=1.0, n_q=n_q)
+    # per frame and codebook, a distance to each of 1024 entries of 128 numbers
+    search = n_q * 75 * 1024 * 128
+    assert round((whole - network) * 1e9) == search
+
+
 def test_gmac_per_second_hardly_depends_on_the_counted_duration(encodec_model):
     short = encoder_gmac_per_second(encodec_model, seconds=1.0)
     long = encoder_gmac_per_second(encodec_model, seconds=2.0)
@@ -173,36 +184,18 @@ def test_the_thread_count_is_restored_even_when_the_call_fails():
 def test_encodec_rtf_times_encoding_and_decoding_on_a_copy(encodec_model):
     before = {k: v.clone() for k, v in encodec_model.state_dict().items()}
     factors = encodec_rtf(encodec_model, 4, seconds=1.0, repeats=2, warmup=1)
-    assert set(factors) == {"encode", "decode"}
+    assert set(factors) == {"encode", "decode", "roundtrip_16k"}
     assert all(math.isfinite(v) and v > 0 for v in factors.values())
     assert encodec_model.bandwidth is None
     assert all(torch.equal(v, encodec_model.state_dict()[k]) for k, v in before.items())
 
 
-def test_opus_rtf_times_libopus_through_the_codec_library():
-    log = SimpleNamespace(encodes=0, decodes=0)
-
-    class Encoder:
-        def __init__(self, fs, channels, application):
-            pass
-
-        def encode(self, pcm, frame_size):
-            log.encodes += 1
-            return b"\x00" * 30
-
-    class Decoder:
-        def __init__(self, fs, channels):
-            pass
-
-        def decode(self, data, frame_size):
-            log.decodes += 1
-            return bytes(2 * frame_size)
-
-    lib = SimpleNamespace(
-        Encoder=Encoder, Decoder=Decoder, OpusError=Exception, APPLICATION_VOIP=2048
-    )
+def test_the_round_trip_is_timed_through_the_process_path_of_the_study():
+    lib = make_fake_lib()
     factors = opus_rtf(OpusCodec(6000, lib=lib), seconds=1.0, repeats=3, warmup=1)
-    blocks = 25  # 1 s of 40 ms packets
-    assert log.encodes == blocks * (1 + 1 + 3)
-    assert log.decodes == blocks * (1 + 3)
+    assert set(factors) == {"encode", "decode", "roundtrip_16k"}
     assert all(math.isfinite(v) and v > 0 for v in factors.values())
+    # one encoder and one decoder for the two loops, then process() builds its own
+    # for each of the 1 warm-up and 3 timed runs
+    assert len(lib.log.encoders) == 1 + 4
+    assert len(lib.log.decoders) == 1 + 4

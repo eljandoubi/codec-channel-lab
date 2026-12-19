@@ -165,7 +165,7 @@ def test_the_clean_table_gives_means_with_intervals_and_the_speaker_count(folder
     match = re.fullmatch(r"4\.00 \[(\d\.\d\d), (\d\.\d\d)\]", cells[2])
     assert match and 3.0 <= float(match[1]) <= 4.0 <= float(match[2]) <= 5.0
     assert cells[3].startswith("0.900 [") and cells[4].startswith("12.0 [")
-    assert cells[5] == "3.00" and cells[6] == "3/3"
+    assert cells[5] == "3.00 [3.00, 3.00]" and cells[6] == "3/3"
 
 
 def test_an_exact_copy_has_infinite_sdr_and_the_input_row_has_no_bitrate(folder):
@@ -322,7 +322,9 @@ COST = {
             "encoder_gmac_per_second": 1.5,
             "decoder_gmac_per_second": 1.25,
             "size_mb_fp32": 60.5,
-            "rtf": {"cpu_1_thread": {"encode": 0.2, "decode": 0.25}},
+            "rtf": {
+                "cpu_1_thread": {"encode": 0.2, "decode": 0.25, "roundtrip_16k": 0.5}
+            },
         }
     },
     "opus": {"available": False, "reason": "libopus is missing"},
@@ -335,20 +337,25 @@ def test_the_cost_table_lists_counts_timings_and_the_reason_opus_was_not_timed(f
     cells = row(rows_of(text, "| model"), "enc3")
     assert cells[2:5] == ["7,425,792", "7,426,018", "524,288"]
     assert cells[5:7] == ["1.50", "1.25"]
-    assert cells[7:9] == ["0.200", "0.250"]
-    assert cells[9:] == ["60.5", "4.00"]
-    assert row(rows_of(text, "| model"), "opus6")[7:9] == ["not run", "not run"]
+    assert cells[7:10] == ["0.200", "0.250", "0.500"]
+    assert cells[10:] == ["60.5", "4.00"]
+    assert row(rows_of(text, "| model"), "opus6")[7:10] == ["not run"] * 3
+    assert "RTF round trip 16 kHz (CPU, 1 thread)" in text
     assert "Opus was not timed: libopus is missing" in text
     assert "cuda" not in text
 
 
 def test_cuda_columns_appear_only_when_a_cuda_timing_exists(folder):
     cost = copy.deepcopy(COST)
-    cost["encodec"]["3"]["rtf"]["cuda"] = {"encode": 0.01, "decode": 0.02}
+    cost["encodec"]["3"]["rtf"]["cuda"] = {
+        "encode": 0.01,
+        "decode": 0.02,
+        "roundtrip_16k": 0.03,
+    }
     write_json(folder / "cost.json", cost)
     text = cost_table(Results(folder))
-    assert "RTF encode (cuda)" in text
-    assert row(rows_of(text, "| model"), "enc3")[-2:] == ["0.0100", "0.0200"]
+    assert "RTF encode (cuda)" in text and "RTF round trip 16 kHz (cuda)" in text
+    assert row(rows_of(text, "| model"), "enc3")[-3:] == ["0.0100", "0.0200", "0.0300"]
 
 
 def test_the_command_prints_the_tables_and_writes_them_to_a_file(folder, capsys):

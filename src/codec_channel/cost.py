@@ -20,12 +20,14 @@ from codec_channel.codecs import (
     PACKET_SECONDS,
     SAMPLE_RATE,
     WEIGHT_SOURCES,
+    EncodecCodec,
     OpusCodec,
     OpusUnavailable,
     choose_device,
     get_encodec,
     state_dict_sha256,
 )
+from codec_channel.conditions import CONDITIONS
 from codec_channel.records import run_record, write_json
 from codec_channel.synthetic import voice_like
 
@@ -56,11 +58,16 @@ def count_macs(fn: Callable[..., object], *args: torch.Tensor) -> int:
 
 
 def encoder_gmac_per_second(
-    model: EncodecModel, seconds: float = COUNT_SECONDS
+    model: EncodecModel, seconds: float = COUNT_SECONDS, n_q: int | None = None
 ) -> float:
-    """GMAC the encoder needs per second of audio, counted on a CPU copy."""
+    """GMAC per second of the encoder network, or of the whole encode call at n_q."""
     wav = torch.zeros(1, 1, round(seconds * model.sample_rate))
-    return count_macs(copy.deepcopy(model.encoder).cpu(), wav) / seconds / 1e9
+    local = copy.deepcopy(model).cpu()
+    if n_q is None:
+        return count_macs(local.encoder, wav) / seconds / 1e9
+    # the whole call adds the nearest-entry search of every frame and codebook
+    local.set_target_bandwidth(n_q * local.bits_per_codebook * local.frame_rate / 1000)
+    return count_macs(local.encode, wav) / seconds / 1e9
 
 
 def decoder_gmac_per_second(
@@ -103,6 +110,27 @@ def real_time_factor(
     return statistics.median(durations) / audio_seconds
 
 
+def roundtrip_rtf(
+    codec: Any,
+    seconds: float = COUNT_SECONDS,
+    device: str = "cpu",
+    threads: int = 1,
+    repeats: int = TIMED_RUNS,
+    warmup: int = WARMUP_RUNS,
+) -> float:
+    """Real-time factor of the evaluation path, process() on the clean channel."""
+    wav = voice_like(round(seconds * SAMPLE_RATE), np.random.default_rng(0))
+    clean = CONDITIONS["clean"]
+    return real_time_factor(
+        lambda: codec.process(wav, clean, 0),
+        seconds,
+        device,
+        threads,
+        repeats,
+        warmup,
+    )
+
+
 def encodec_rtf(
     model: EncodecModel,
     n_q: int,
@@ -112,7 +140,7 @@ def encodec_rtf(
     repeats: int = TIMED_RUNS,
     warmup: int = WARMUP_RUNS,
 ) -> dict[str, float]:
-    """Real-time factors of encoding and of decoding with a copy of the model."""
+    """Real-time factors of the encode call, the decode call and the round trip."""
     local = copy.deepcopy(model).to(device).eval()
     local.set_target_bandwidth(n_q * local.bits_per_codebook * local.frame_rate / 1000)
     wav = torch.randn(1, 1, round(seconds * local.sample_rate), device=device) * 0.1
@@ -129,9 +157,11 @@ def encodec_rtf(
         "repeats": repeats,
         "warmup": warmup,
     }
+    codec = EncodecCodec(local, n_q, "repeat")
     return {
         "encode": real_time_factor(lambda: local.encode(wav), seconds, **options),
         "decode": real_time_factor(decode, seconds, **options),
+        "roundtrip_16k": roundtrip_rtf(codec, seconds, **options),
     }
 
 
@@ -141,7 +171,7 @@ def opus_rtf(
     repeats: int = TIMED_RUNS,
     warmup: int = WARMUP_RUNS,
 ) -> dict[str, float]:
-    """Real-time factors of libopus encoding and decoding, on one thread."""
+    """Real-time factors of libopus encoding, decoding and the 16 kHz round trip."""
     wav = voice_like(round(seconds * SAMPLE_RATE), np.random.default_rng(0))
     pcm = np.round(wav * 32768).astype(np.int16)
     size = round(PACKET_SECONDS * SAMPLE_RATE)
@@ -166,6 +196,7 @@ def opus_rtf(
             repeats,
             warmup,
         ),
+        "roundtrip_16k": roundtrip_rtf(codec, seconds, "cpu", 1, repeats, warmup),
     }
 
 
@@ -180,7 +211,8 @@ def model_cost(model: EncodecModel, n_q: int, seconds: float = COUNT_SECONDS) ->
         "decoder_parameters": decoder,
         "quantizer_parameters": count_parameters(model.quantizer),
         "codebook_floats": floats,
-        "encoder_gmac_per_second": encoder_gmac_per_second(model, seconds),
+        "encoder_gmac_per_second": encoder_gmac_per_second(model, seconds, n_q),
+        "encoder_network_gmac_per_second": encoder_gmac_per_second(model, seconds),
         "decoder_gmac_per_second": decoder_gmac_per_second(model, seconds),
         "size_mb_fp32": (encoder + decoder + floats) * BYTES_PER_FLOAT / 1e6,
         "counted_seconds": seconds,
@@ -207,7 +239,10 @@ def cost_report(
         opus: dict[str, Any] = {}
         for bitrate in (6000, 12000):
             codec = OpusCodec(bitrate)
-            opus[f"{bitrate // 1000}"] = opus_rtf(codec, **timing)
+            opus[f"{bitrate // 1000}"] = {
+                **opus_rtf(codec, **timing),
+                "encoder_settings": {**codec.settings(), **codec.details()},
+            }
     except OpusUnavailable as error:
         opus = {"available": False, "reason": str(error)}
     return {"encodec": rows, "opus": opus}

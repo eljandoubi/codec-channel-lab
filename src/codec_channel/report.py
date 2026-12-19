@@ -232,19 +232,13 @@ def bitrate_cell(results: Results, system: str) -> str:
     return f"{nominal:g}"
 
 
-def utmos_cell(results: Results, system: str) -> str:
-    entry = results.entry(system, "clean")
-    if entry is None or entry.get("utmos") is None:
-        return NOT_RUN
-    return fmt(float(np.mean(entry["utmos"])), 2)
-
-
 def clean_table(results: Results) -> str:
     rows = []
     for system in CLEAN_SYSTEMS:
         pesq, n_pesq = interval_cell(results, system, "clean", "pesq", 2)
         stoi, n_stoi = interval_cell(results, system, "clean", "stoi", 3)
         sisdr, _ = interval_cell(results, system, "clean", "si_sdr", 1)
+        mos, _ = interval_cell(results, system, "clean", "utmos", 2)
         speakers = NOT_RUN if n_pesq is None else f"{n_pesq}/{n_stoi}"
         rows.append(
             [
@@ -253,7 +247,7 @@ def clean_table(results: Results) -> str:
                 pesq,
                 stoi,
                 sisdr,
-                utmos_cell(results, system),
+                mos,
                 speakers,
             ]
         )
@@ -329,10 +323,15 @@ def cost_table(results: Results) -> str:
         "decoder GMAC/s",
         "RTF encode (CPU, 1 thread)",
         "RTF decode (CPU, 1 thread)",
+        "RTF round trip 16 kHz (CPU, 1 thread)",
     ]
     header += ["size MB (fp32)", "clean PESQ"]
     if cuda:
-        header += ["RTF encode (cuda)", "RTF decode (cuda)"]
+        header += [
+            "RTF encode (cuda)",
+            "RTF decode (cuda)",
+            "RTF round trip 16 kHz (cuda)",
+        ]
     rows = []
     for rate, row in cost["encodec"].items():
         cpu = row["rtf"]["cpu_1_thread"]
@@ -351,26 +350,35 @@ def cost_table(results: Results) -> str:
             f"{row['decoder_gmac_per_second']:.2f}",
             f"{cpu['encode']:.3f}",
             f"{cpu['decode']:.3f}",
+            f"{cpu['roundtrip_16k']:.3f}",
         ]
         cells += [f"{row['size_mb_fp32']:.1f}", quality]
         if cuda:
             gpu = row["rtf"].get("cuda")
             cells += (
-                [f"{gpu['encode']:.4f}", f"{gpu['decode']:.4f}"]
+                [
+                    f"{gpu['encode']:.4f}",
+                    f"{gpu['decode']:.4f}",
+                    f"{gpu['roundtrip_16k']:.4f}",
+                ]
                 if gpu
-                else [NOT_RUN, NOT_RUN]
+                else [NOT_RUN] * 3
             )
         rows.append(cells)
     opus = cost["opus"]
     for rate in ("6", "12"):
         cells = [f"opus{rate}", rate] + [NOT_APPLICABLE] * 5
         if "available" in opus:
-            cells += [NOT_RUN, NOT_RUN]
+            cells += [NOT_RUN] * 3
         else:
-            cells += [f"{opus[rate]['encode']:.3f}", f"{opus[rate]['decode']:.3f}"]
+            cells += [
+                f"{opus[rate]['encode']:.3f}",
+                f"{opus[rate]['decode']:.3f}",
+                f"{opus[rate]['roundtrip_16k']:.3f}",
+            ]
         cells += [NOT_APPLICABLE, mean_cell(results, f"opus{rate}", "clean", "pesq", 2)]
         if cuda:
-            cells += [NOT_APPLICABLE, NOT_APPLICABLE]
+            cells += [NOT_APPLICABLE] * 3
         rows.append(cells)
     text = table(header, rows)
     if "available" in opus:
@@ -492,7 +500,8 @@ def render(results: Results) -> str:
         "",
         "On the clean channel the zero, repeat and interp modes are one frozen "
         "decoder, shown as repeat.",
-        "UTMOS is a predictor of listening scores, not a listening test.",
+        "UTMOS is a predictor of listening scores, not a listening test; its "
+        "interval is drawn over speakers like the others.",
         "",
         "## 2. Independent packet loss",
         "",
@@ -705,7 +714,8 @@ def decode_examples(
     if utterance is not None and utterance not in ids:
         raise ValueError(f"{utterance} is not in the evaluation set")
     index = 0 if utterance is None else ids.index(utterance)
-    others = [w for i, w in enumerate(wavs) if i != index]
+    speaker = utterances[index].speaker
+    others = [w for u, w in zip(utterances, wavs, strict=True) if u.speaker != speaker]
     condition = CONDITIONS["loss20"]
     seed = pair_seed(BASE_SEED, ids[index], condition)
     examples: dict[str, np.ndarray | str] = {f"clean {ids[index]}": wavs[index]}

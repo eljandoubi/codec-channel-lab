@@ -39,10 +39,18 @@ def test_codebook_floats_and_size_follow_the_hand_formula(report, rate, n_q):
     assert row["size_mb_fp32"] == pytest.approx(expected_mb)
 
 
-def test_the_counts_do_not_depend_on_the_bitrate_but_the_stream_does(report):
+def test_the_networks_cost_the_same_at_every_bitrate_and_the_codebook_search_grows(
+    report,
+):
     rows = list(report["encodec"].values())
-    assert len({r["encoder_gmac_per_second"] for r in rows}) == 1
+    assert len({r["encoder_network_gmac_per_second"] for r in rows}) == 1
     assert len({r["decoder_gmac_per_second"] for r in rows}) == 1
+    whole = [r["encoder_gmac_per_second"] for r in rows]
+    assert whole == sorted(whole) and len(set(whole)) == 3
+    network = rows[0]["encoder_network_gmac_per_second"]
+    for row in rows:
+        search = row["n_q"] * 75 * 1024 * 128
+        assert round((row["encoder_gmac_per_second"] - network) * 1e9) == search
     assert rows[0]["decoder_gmac_per_second"] > 0
     assert [r["bitrate_kbps"] for r in rows] == [1.5, 3.0, 6.0]
 
@@ -53,12 +61,17 @@ def test_real_time_factors_are_positive_for_cpu_and_cuda_only_when_it_is_there(
     for row in report["encodec"].values():
         assert row["rtf"]["cpu_1_thread"]["encode"] > 0
         assert row["rtf"]["cpu_1_thread"]["decode"] > 0
+        assert row["rtf"]["cpu_1_thread"]["roundtrip_16k"] > 0
         assert ("cuda" in row["rtf"]) is False
 
 
 def test_opus_is_timed_for_both_bitrates_when_the_library_loads(report):
     assert list(report["opus"]) == ["6", "12"]
     assert report["opus"]["6"]["encode"] > 0 and report["opus"]["12"]["decode"] > 0
+    assert report["opus"]["6"]["roundtrip_16k"] > 0
+    settings = report["opus"]["12"]["encoder_settings"]
+    assert settings["bitrate_bps"] is None or settings["inband_fec"] == 0
+    assert settings["dtx"] == 0 and settings["libopus"] == "unknown"
 
 
 def test_a_missing_libopus_is_reported_with_its_reason(encodec_model, monkeypatch):
