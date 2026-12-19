@@ -212,3 +212,21 @@ def test_patterns_differ_across_utterances_and_across_conditions():
     assert not np.array_equal(a, b)
     assert not np.array_equal(a, d)
     assert c.sum() > a.sum()
+
+
+def test_the_loss_and_bit_error_kind_needs_both_parameters():
+    Condition("x", "loss_ber", {"p": 0.1, "ber": 0.01})
+    with pytest.raises(ValueError, match="takes the parameters"):
+        Condition("x", "loss_ber", {"p": 0.1})
+
+
+def test_the_loss_and_bit_error_kind_acts_like_its_two_parts_on_one_seed():
+    both = Condition("x", "loss_ber", {"p": 0.2, "ber": 0.01})
+    loss, errors = CONDITIONS["loss20"], CONDITIONS["ber1e-2"]
+    tokens = np.arange(600, dtype=np.int64) % 1024
+    assert both.ber == 0.01
+    assert np.array_equal(both.loss_mask(300, 3), loss.loss_mask(300, 3))
+    assert np.array_equal(
+        both.flip_tokens(tokens, 10, 3), errors.flip_tokens(tokens, 10, 3)
+    )
+    assert np.array_equal(both.degrade_input(np.ones(5), 3), np.ones(5))

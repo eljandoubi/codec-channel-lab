@@ -25,7 +25,10 @@ REQUIRED_PARAMS = {
     "reverb": ("rt60",),
     "telephone": (),
     "noise_loss": ("noise", "snr_db", "p"),
+    "loss_ber": ("p", "ber"),
 }
+IID_LOSS_KINDS = ("iid_loss", "noise_loss", "loss_ber")
+BIT_ERROR_KINDS = ("bit_errors", "loss_ber")
 
 
 @dataclass(frozen=True)
@@ -47,7 +50,7 @@ class Condition:
     @property
     def ber(self) -> float:
         """Bit error rate of the stream, 0 when the condition has no bit errors."""
-        return float(self.params["ber"]) if self.kind == "bit_errors" else 0.0
+        return float(self.params["ber"]) if self.kind in BIT_ERROR_KINDS else 0.0
 
     def degrade_input(
         self, x: np.ndarray, seed: int, pool: Sequence[np.ndarray] | None = None
@@ -65,7 +68,7 @@ class Condition:
     def loss_mask(self, n_packets: int, seed: int) -> np.ndarray:
         """Boolean mask over the packets, True where lost; all False without loss."""
         rng = substream(seed, "loss")
-        if self.kind in ("iid_loss", "noise_loss"):
+        if self.kind in IID_LOSS_KINDS:
             return iid_loss_mask(n_packets, self.params["p"], rng)
         if self.kind == "burst_loss":
             return gilbert_elliott_mask(

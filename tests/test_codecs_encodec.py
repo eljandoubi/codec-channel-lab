@@ -12,6 +12,7 @@ from codec_channel.codecs import (
     EncodecCodec,
     InputOnly,
     conceal,
+    damage_stream,
     fit_length,
     lost_frames,
     match_output_level,
@@ -408,3 +409,26 @@ def test_the_state_dict_digest_of_a_model_is_stable_and_seed_dependent():
     a = state_dict_sha256(random_encodec(1).decoder.state_dict())
     assert a == state_dict_sha256(random_encodec(1).decoder.state_dict())
     assert a != state_dict_sha256(random_encodec(2).decoder.state_dict())
+
+
+def test_damage_stream_without_damage_returns_the_codes_and_no_lost_packet():
+    codes = np.array([[0, 1, 1023], [5, 6, 7]])
+    damaged, lost = damage_stream(codes, CONDITIONS["clean"], 0, 10, 16000)
+    assert np.array_equal(damaged, codes)
+    assert lost.tolist() == [False] * 25
+
+
+@pytest.mark.parametrize(("n_samples", "packets"), [(16000, 25), (16001, 26), (640, 1)])
+def test_damage_stream_counts_the_packets_that_cover_the_samples(n_samples, packets):
+    damaged, lost = damage_stream(
+        np.zeros((2, 3), dtype=np.int64), CONDITIONS["clean"], 0, 10, n_samples
+    )
+    assert len(lost) == packets
+
+
+def test_damage_stream_with_certain_loss_and_certain_flips_is_exact():
+    condition = Condition("all", "loss_ber", {"p": 1.0, "ber": 1.0})
+    codes = np.array([[0, 1, 1023]])
+    damaged, lost = damage_stream(codes, condition, 7, 10, 1280)
+    assert damaged.tolist() == [[1023, 1022, 0]]
+    assert lost.tolist() == [True, True]

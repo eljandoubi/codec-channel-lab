@@ -92,6 +92,14 @@ def conceal(emb: torch.Tensor, lost: np.ndarray, mode: str) -> torch.Tensor:
     return (1.0 - weight) * last + weight * ahead
 
 
+def damage_stream(
+    codes: np.ndarray, condition: Condition, seed: int, bits: int, n_samples: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Codes (n_q, frames) with the condition's bit errors, and the lost-packet mask."""
+    packet_mask = condition.loss_mask(n_packets(n_samples), seed)
+    return condition.flip_tokens(codes, bits, seed), packet_mask
+
+
 class EncodecCodec:
     """EnCodec 24 kHz at n_q codebooks, with a receiver mode for the lost frames."""
 
@@ -145,9 +153,12 @@ class EncodecCodec:
             wav24 = taf.resample(wav, SAMPLE_RATE, CODEC_RATE)[None, None]
             codes, scale = self.encode(wav24)
             n_frames = codes.shape[-1]
-            packet_mask = condition.loss_mask(n_packets(n), rng_seed)
-            damaged = condition.flip_tokens(
-                codes[0].cpu().numpy(), self.model.bits_per_codebook, rng_seed
+            damaged, packet_mask = damage_stream(
+                codes[0].cpu().numpy(),
+                condition,
+                rng_seed,
+                self.model.bits_per_codebook,
+                n,
             )
             emb = self.model.quantizer.decode(
                 torch.from_numpy(damaged).to(device)[:, None]
