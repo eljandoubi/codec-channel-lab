@@ -102,6 +102,15 @@ SHARED_SETTINGS = (
     "weights_sha256",
 )
 FT_PAIRS = {"1.5": ("ft_nq2", "ftclean_nq2"), "3": ("ft_nq4", "ftclean_nq4")}
+RATE_COLORS = {"1.5": "tab:green", "3": "tab:blue", "6": "tab:red"}
+MODE_STYLES: dict[str, dict[str, Any]] = {
+    "zero": {"linestyle": ":", "marker": "s"},
+    "repeat": {"linestyle": "--", "marker": "o"},
+    "interp": {"linestyle": "-.", "marker": "^"},
+    "ft": {"linestyle": "-", "marker": "o", "linewidth": 2.0},
+    "ftclean": {"linestyle": "-", "marker": "x"},
+}
+OPUS_COLORS = {"opus6": "dimgray", "opus12": "black"}
 
 
 class Results:
@@ -608,6 +617,14 @@ def mean_value(results: Results, system: str, cid: str, key: str) -> float | Non
     return float(scores.mean()) if scores.size else None
 
 
+def line_style(system: str) -> dict[str, Any]:
+    """Colour by bitrate and line style by receiver mode, so no two lines look alike."""
+    if system in OPUS_COLORS:
+        return {"color": OPUS_COLORS[system], "linestyle": "-", "marker": "D"}
+    rate, mode = system.removeprefix("enc").split("-", 1)
+    return {"color": RATE_COLORS[rate], **MODE_STYLES[mode]}
+
+
 def loss_curves(results: Results, path: Path) -> Path:
     """PESQ and STOI against the independent loss rate, one line per system."""
     fig, axes = pyplot().subplots(1, 2, figsize=(9, 3.8))
@@ -622,7 +639,8 @@ def loss_curves(results: Results, path: Path) -> Path:
             points = [(rate, value) for rate, value in points if value is not None]
             if points:
                 x, y = zip(*points, strict=True)
-                axis.plot(x, y, marker="o", markersize=3, linewidth=1, label=system)
+                style = {"markersize": 3, "linewidth": 1, **line_style(system)}
+                axis.plot(x, y, label=system, **style)
         axis.set(xlabel="packets lost (%)", ylabel=label)
         axis.grid(alpha=0.3)
         if axis.lines:
@@ -633,27 +651,57 @@ def loss_curves(results: Results, path: Path) -> Path:
     return save_png(fig, path)
 
 
+def pareto_points(results: Results) -> list[tuple[str, float, float]]:
+    """(label, round-trip real-time factor, clean PESQ) of each timed codec."""
+    # EnCodec points use the frozen decoder: on a clean channel the fine-tuned
+    # decoders score the same and cost the same.
+    cost = results.cost
+    if cost is None:
+        return []
+    timed = [
+        (f"enc{rate}", f"enc{rate}-repeat", row["rtf"]["cpu_1_thread"]["roundtrip_16k"])
+        for rate, row in cost["encodec"].items()
+    ]
+    if "available" not in cost["opus"]:
+        timed += [
+            (f"opus{rate}", f"opus{rate}", cost["opus"][rate]["roundtrip_16k"])
+            for rate in ("6", "12")
+        ]
+    points = []
+    for label, system, rtf in timed:
+        value = mean_value(results, system, "clean", "pesq")
+        if value is not None:
+            points.append((label, rtf, value))
+    return points
+
+
 def pareto(results: Results, path: Path) -> Path:
-    """Clean PESQ against the GMAC per second of encoding and decoding."""
+    """Clean PESQ against the round-trip real-time factor, one point per bitrate."""
     fig, axis = pyplot().subplots(figsize=(6, 4))
-    offsets = {"repeat": (4, 4), "ft": (4, -9), "ftclean": (4, 14)}
-    cost = results.cost or {"encodec": {}}
-    for rate, row in cost["encodec"].items():
-        gmac = row["encoder_gmac_per_second"] + row["decoder_gmac_per_second"]
-        for mode, offset in offsets.items():
-            value = mean_value(results, f"enc{rate}-{mode}", "clean", "pesq")
-            if value is not None:
-                axis.scatter([gmac], [value], s=16)
-                axis.annotate(
-                    f"enc{rate}-{mode} ({rate} kbps)",
-                    (gmac, value),
-                    fontsize=6,
-                    xytext=offset,
-                    textcoords="offset points",
-                )
-    axis.set(xlabel="encoder + decoder GMAC per second of audio", ylabel="clean PESQ")
-    note = "Opus is not placed: its cost is not counted in GMAC."
-    axis.text(0.02, 0.02, note, fontsize=6, transform=axis.transAxes)
+    for label, rtf, value in pareto_points(results):
+        colour = "black" if label.startswith("opus") else "tab:blue"
+        marker = "s" if label.startswith("opus") else "o"
+        axis.scatter([rtf], [value], s=28, color=colour, marker=marker)
+        axis.annotate(
+            label,
+            (rtf, value),
+            fontsize=7,
+            xytext=(5, 4),
+            textcoords="offset points",
+        )
+    axis.set_xscale("log")
+    from matplotlib import ticker
+
+    axis.xaxis.set_major_locator(ticker.LogLocator(subs=(1.0, 2.0, 3.0, 5.0)))
+    axis.xaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+    axis.xaxis.set_minor_formatter(ticker.NullFormatter())
+    axis.set(
+        xlabel="real-time factor of a round trip (CPU, one thread; lower is faster)",
+        ylabel="clean PESQ",
+    )
+    if results.cost is not None and "available" in results.cost["opus"]:
+        note = f"Opus was not timed: {results.cost['opus']['reason']}"
+        axis.text(0.02, 0.02, note, fontsize=6, transform=axis.transAxes)
     if not axis.collections:
         axis.text(0.5, 0.5, NOT_RUN, ha="center", transform=axis.transAxes)
     axis.grid(alpha=0.3)

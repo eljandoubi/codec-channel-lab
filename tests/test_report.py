@@ -389,14 +389,25 @@ def test_the_curve_and_pareto_figures_are_small_pngs(folder):
         assert is_png(path) and path.stat().st_size < 300_000
 
 
-def test_a_bitrate_with_no_fine_tuned_system_is_left_off_the_pareto_figure(folder):
+def test_the_speed_figure_places_each_timed_codec_by_round_trip_and_clean_pesq(folder):
     write_json(folder / "cost.json", COST)
-    cost = Results(folder).cost
-    cost["encodec"]["6"] = dict(cost["encodec"]["3"])
+    assert report.pareto_points(Results(folder)) == [("enc3", 0.5, 4.0)]
+    cost = copy.deepcopy(COST)
+    cost["opus"] = {
+        rate: {"encode": 0.1, "decode": 0.05, "roundtrip_16k": 0.07}
+        for rate in ("6", "12")
+    }
     write_json(folder / "cost.json", cost)
-    path = pareto(Results(folder), folder / "p.png")
-    assert is_png(path)
-    assert report.mean_value(Results(folder), "enc6-ft", "clean", "pesq") is None
+    points = report.pareto_points(Results(folder))
+    assert points == [("enc3", 0.5, 4.0), ("opus6", 0.07, 3.5)]
+    assert is_png(pareto(Results(folder), folder / "p.png"))
+
+
+def test_every_line_of_the_loss_figure_has_its_own_style():
+    keys = ("color", "linestyle", "marker")
+    systems = report.LOSS_SYSTEMS
+    styles = [tuple(report.line_style(s)[k] for k in keys) for s in systems]
+    assert len(set(styles)) == len(systems)
 
 
 def test_the_figures_of_an_empty_folder_say_not_run_instead_of_drawing_zeros(tmp_path):
