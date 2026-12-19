@@ -7,13 +7,16 @@ import torch
 import torchaudio.functional as taf
 from torch import nn
 
+from codec_channel import codecs as codecs_module
 from codec_channel.channel import n_packets, substream
 from codec_channel.codecs import (
     EncodecCodec,
     InputOnly,
+    choose_device,
     conceal,
     damage_stream,
     fit_length,
+    get_encodec,
     lost_frames,
     match_output_level,
     random_encodec,
@@ -432,3 +435,26 @@ def test_damage_stream_with_certain_loss_and_certain_flips_is_exact():
     damaged, lost = damage_stream(codes, condition, 7, 10, 1280)
     assert damaged.tolist() == [[1023, 1022, 0]]
     assert lost.tolist() == [True, True]
+
+
+def test_the_random_weights_option_gives_the_test_model_and_unknown_ones_fail():
+    model = get_encodec("random")
+    assert sum(p.numel() for p in model.decoder.parameters()) == 7_426_018
+    assert not model.normalize and not model.training
+    with pytest.raises(ValueError, match="unknown weights"):
+        get_encodec("imagenet")
+
+
+def test_the_pretrained_option_goes_through_the_library_loader(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        codecs_module, "load_encodec", lambda device: calls.append(device) or "model"
+    )
+    assert get_encodec("pretrained", "cpu") == "model"
+    assert calls == ["cpu"]
+
+
+def test_a_device_name_passes_through_and_auto_picks_cuda_only_when_present():
+    assert choose_device("cpu") == "cpu"
+    assert choose_device("cuda:1") == "cuda:1"
+    assert choose_device("auto") == ("cuda" if torch.cuda.is_available() else "cpu")

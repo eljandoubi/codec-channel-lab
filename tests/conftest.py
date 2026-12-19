@@ -7,6 +7,7 @@ import pytest
 from codec_channel.codecs import random_encodec
 from codec_channel.data import SUBSETS, build_manifest
 from codec_channel.synthetic import voice_like
+from finetune_helpers import run, tiny
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -46,3 +47,16 @@ def encodec_model():
 @pytest.fixture(scope="session")
 def utterance():
     return voice_like(2 * 16000, np.random.default_rng(100))
+
+
+@pytest.fixture(scope="session")
+def runs(tmp_path_factory, smoke_root, encodec_model):
+    """A fine-tune and its control, six steps each, on the synthetic tree."""
+    folder = tmp_path_factory.mktemp("runs")
+    return {
+        "folder": folder,
+        "ft": run(folder, tiny("ft"), encodec_model, smoke_root),
+        "ftclean": run(
+            folder, tiny("ftclean", damage="none"), encodec_model, smoke_root
+        ),
+    }

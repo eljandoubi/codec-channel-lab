@@ -14,8 +14,8 @@ dependencies = [
     "numpy",
     "scipy",
     "soundfile",
-    "torch>=2.1",
-    "torchaudio>=2.1",
+    "torch>=2.3",
+    "torchaudio>=2.3",
     "encodec>=0.1.1",
     "pesq",
     "pystoi",
@@ -25,6 +25,9 @@ dependencies = [
 [project.optional-dependencies]
 opus = ["opuslib"]
 dev = ["pytest", "ruff"]
+
+[project.scripts]
+chan-finetune = "codec_channel.finetune:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

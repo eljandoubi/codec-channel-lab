@@ -21,6 +21,7 @@ SAMPLE_RATE = 16000
 CODEC_RATE = 24000
 FRAMES_PER_PACKET = 3
 MODES = ("zero", "repeat", "interp", "ft")
+WEIGHT_SOURCES = ("pretrained", "random")
 PACKET_SECONDS = PACKET_SAMPLES_16K / SAMPLE_RATE
 OPUS_COMPLEXITY = 10
 
@@ -320,6 +321,22 @@ def state_dict_sha256(state: Mapping[str, torch.Tensor]) -> str:
 def load_encodec(device: str = "cpu") -> EncodecModel:
     """The pretrained 24 kHz EnCodec from the library's own download, in eval mode."""
     return EncodecModel.encodec_model_24khz().to(device).eval()
+
+
+def choose_device(name: str = "auto") -> str:
+    """cuda when asked for or when available under auto, else cpu."""
+    if name == "auto":
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    return name
+
+
+def get_encodec(weights: str = "pretrained", device: str = "cpu") -> EncodecModel:
+    """The pretrained model, or the random-weight model of the tests."""
+    if weights == "pretrained":
+        return load_encodec(device)
+    if weights == "random":
+        return random_encodec(0).to(device)
+    raise ValueError(f"unknown weights {weights!r}, use one of {WEIGHT_SOURCES}")
 
 
 def he_initialise(model: EncodecModel) -> None:
