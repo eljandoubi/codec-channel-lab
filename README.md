@@ -104,8 +104,8 @@ In short:
 
 - On a clean channel EnCodec at 3 kbps is level with Opus at 6 kbps (PESQ 2.11 against 2.16).
 - Opus falls furthest under bit errors: at a bit error rate of 1e-3 it scores PESQ 1.15, and EnCodec at 3 kbps keeps 1.71.
-- A decoder fine-tuned on damaged tokens adds +0.20 [+0.16, +0.24] PESQ over the frozen decoder at that rate, and +0.09 [+0.07, +0.11] at 1.5 kbps.
-- For lost packets the fine-tuned decoder stays within 0.03 PESQ of repeating the last frame and below interpolation (-0.14 [-0.18, -0.12] at 3 kbps and 20 percent loss).
+- A decoder fine-tuned on damaged tokens adds +0.20 [+0.16, +0.24] PESQ over the frozen decoder at 3 kbps and a bit error rate of 1e-3, and +0.09 [+0.07, +0.11] at 1.5 kbps.
+- For independent packet loss the fine-tuned decoder stays within 0.03 PESQ of repeating the last frame and below interpolation (-0.14 [-0.18, -0.12] at 3 kbps and 20 percent loss). On bursts it is ahead of repeat by 0.02 to 0.05.
 - EnCodec runs a round trip at 0.29 of real time on one CPU thread, 7 to 11 times slower than Opus.
 
 ### Clean channel
@@ -192,7 +192,7 @@ Mean STOI.
 | enc3-ft | 0.827 | 0.763 | 0.775 | 0.889 | 0.811 | 0.556 | 0.766 |
 | enc6-repeat | 0.858 | 0.786 | 0.813 | 0.917 | 0.767 | 0.497 | 0.807 |
 
-Bit errors separate the codecs. Opus has no error protection in this simulation and falls from PESQ 2.16 to 1.15 at a bit error rate of 1e-3 (STOI 0.901 to 0.646). EnCodec at 3 kbps keeps PESQ 1.71 at that rate, and the fine-tuned decoder 1.91, which is +0.20 [+0.16, +0.24] over the frozen decoder. At 1e-2 the gain is +0.19 [+0.17, +0.22] PESQ and +0.060 [+0.052, +0.070] STOI (0.811 against 0.751, with 0.316 for Opus at 6 kbps). At 5e-2, outside the training range, the PESQ gain is +0.02. Concealment does not apply to bit errors, so the fine-tune is the only receiver-side change in these rows. On bursts it is ahead of repeat (+0.03 to +0.05 PESQ) and within 0.02 of interpolation. With noise added before the codec and 10 percent loss it does not help (STOI -0.008 [-0.011, -0.005]).
+Bit errors separate the codecs. Opus has no error protection in this simulation and falls from PESQ 2.16 to 1.15 at a bit error rate of 1e-3 (STOI 0.901 to 0.646). EnCodec at 3 kbps keeps PESQ 1.71 at that rate, and the fine-tuned decoder 1.91, which is +0.20 [+0.16, +0.24] over the frozen decoder. At 1e-2 the gain is +0.19 [+0.17, +0.22] PESQ and +0.060 [+0.052, +0.070] STOI (0.811 against 0.751, with 0.316 for Opus at 6 kbps). At 5e-2, outside the training range, the PESQ gain is +0.02. Concealment does not apply to bit errors, so the fine-tune is the only receiver-side change in these rows. On bursts it is ahead of repeat (+0.03 to +0.05 PESQ at 3 kbps, +0.02 to +0.03 at 1.5 kbps) and within 0.02 of interpolation at both. With noise added before the codec and 10 percent loss it does not help (STOI -0.008 [-0.011, -0.005]).
 
 ### What the fine-tune changes
 
@@ -232,7 +232,7 @@ The same for STOI.
 | ber1e-2 | +0.060 [+0.052, +0.070] | same as repeat | +0.060 [+0.052, +0.070] | 30 |
 | ber5e-2 | +0.059 [+0.048, +0.069] | same as repeat | +0.059 [+0.048, +0.069] | 30 |
 
-At 1.5 kbps the pattern is the same and the gains are smaller. Over the frozen decoder the fine-tune adds +0.09 [+0.07, +0.11] PESQ at a bit error rate of 1e-3 and +0.12 [+0.10, +0.14] at 1e-2, with +0.051 [+0.043, +0.060] STOI at 1e-2 (`results/tables.md`, section 5). On lost packets it is level with repeat (at most 0.011 PESQ apart from 5 to 50 percent loss), 0.03 to 0.06 PESQ below interpolation, and 0.13 above its control at 20 percent loss (+0.13 [+0.11, +0.15]).
+At 1.5 kbps the pattern is the same and the gains are smaller. Over the frozen decoder the fine-tune adds +0.09 [+0.07, +0.11] PESQ at a bit error rate of 1e-3 and +0.12 [+0.10, +0.14] at 1e-2, with +0.051 [+0.043, +0.060] STOI at 1e-2 (`results/tables.md`, section 5). Under independent loss it is level with repeat (at most 0.011 PESQ apart from 5 to 50 percent loss), 0.03 to 0.06 PESQ below interpolation, and 0.13 above its control at 20 percent loss (+0.13 [+0.11, +0.15]).
 
 ### Training
 
@@ -269,7 +269,7 @@ EnCodec needs about 1.5 GMAC per second of audio for each of its two directions 
 
 ### Figures
 
-![PESQ and STOI against the packet loss rate](results/loss_curves.png)
+![Mean PESQ and STOI against the packet loss rate, without intervals](results/loss_curves.png)
 
 ![Clean PESQ against the round-trip real-time factor on one CPU thread, for EnCodec at 1.5, 3 and 6 kbps and Opus at 6 and 12 kbps](results/pareto.png)
 
@@ -279,8 +279,8 @@ EnCodec needs about 1.5 GMAC per second of audio for each of its two directions 
 
 - The channels are simulated (independent and Gilbert-Elliott loss, independent bit flips), not network traces, and the bit errors are not protected: a deployed link usually adds a checksum, so a corrupted packet would be dropped and not decoded.
 - PESQ and STOI are objective scores and UTMOS is a predictor; none of them is a listening test. Opus output comes 0 to 2 samples ahead of the input once its lookahead is removed (`results/alignment_opus.json`) and EnCodec output within one sample (`results/alignment.json`), a residual that PESQ aligns away and SI-SDR does not.
-- There is one neural codec family and one training seed for each fine-tune, so there is no spread over seeds. The learning rate was picked from two values, the 1.5 kbps fine-tune was still improving when its 4,000 steps ended, and the fine-tune receives zeros for lost frames: a fine-tune that starts from repeated or interpolated frames was not tried.
-- The evaluation set is 60 read utterances from 30 speakers at 16 kHz, so the intervals over speakers are wide, and the fine-tuning speakers are the 40 of a partial train-clean-100 download.
+- There is one neural codec family and one training seed for each fine-tune, so there is no spread over seeds, and 6 kbps was not fine-tuned. The learning rate was picked from two values, the 1.5 kbps fine-tune was still improving when its 4,000 steps ended, and the fine-tune receives zeros for lost frames: a fine-tune that starts from repeated or interpolated frames was not tried.
+- The evaluation set is 60 utterances of clean read English from 30 speakers at 16 kHz, so the intervals over speakers are wide, and the fine-tuning speakers are the 40 of a partial train-clean-100 download.
 - Costs are fp32 numbers from one machine, on one CPU thread; there is no embedded or int8 build.
 - The Opus runs use one libopus configuration (VOIP, constant bitrate, 40 ms packets, no FEC) and the bandwidth libopus picks.
 
