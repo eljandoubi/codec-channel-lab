@@ -280,6 +280,16 @@ def test_files_from_different_commits_and_dirty_trees_are_flagged(folder):
     assert any("uncommitted changes" in n for n in notes(Results(folder)))
 
 
+def test_a_commit_run_with_and_without_a_git_folder_is_named_once(folder):
+    write_eval(folder, "opus12", {"clean": entry("clean", 3.0)}, commit="b" * 40)
+    write_eval(folder, "opus6", {"clean": entry("clean", 3.5)}, commit="b" * 40)
+    payload = Results(folder).eval["opus6"]
+    payload["sessions"][0]["run"]["dirty"] = None
+    write_json(folder / "eval_opus6.json", payload)
+    (note,) = [n for n in notes(Results(folder)) if "different commits" in n]
+    assert note.count("bbbbbbbbbb") == 1
+
+
 def test_the_fine_tune_and_its_control_must_share_settings_and_crops(folder):
     curve = [{"step": 0, "loss": 1.0}, {"step": 3, "loss": 0.5}]
     write_finetune(folder, "ft_nq4", "mixture", curve, 0.5)

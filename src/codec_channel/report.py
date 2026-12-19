@@ -427,7 +427,7 @@ def notes(results: Results) -> list[str]:
     if len({c for c, _ in commits}) > 1:
         found.append(
             "The files come from different commits: "
-            + ", ".join(sorted(c[:10] for c, _ in commits))
+            + ", ".join(sorted({c[:10] for c, _ in commits}))
             + "."
         )
     if any(dirty for _, dirty in commits):
