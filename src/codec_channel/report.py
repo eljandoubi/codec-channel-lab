@@ -22,6 +22,7 @@ from codec_channel.conditions import (
     CONTROL_CONDITIONS,
     INPUT_CONDITIONS,
     NOT_RUN,
+    PLAN,
     SAME_AS_REPEAT,
     cell_status,
     pair_seed,
@@ -587,6 +588,8 @@ def save_png(fig: Any, path: Path) -> Path:
 
 def mean_value(results: Results, system: str, cid: str, key: str) -> float | None:
     """Mean finite score of a system on a condition, repeat for zero and interp."""
+    if system not in PLAN:
+        return None
     source = system
     if results.entry(system, cid) is None:
         if cell_status(system, cid) == SAME_AS_REPEAT:

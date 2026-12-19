@@ -372,6 +372,16 @@ def test_the_curve_and_pareto_figures_are_small_pngs(folder):
         assert is_png(path) and path.stat().st_size < 300_000
 
 
+def test_a_bitrate_with_no_fine_tuned_system_is_left_off_the_pareto_figure(folder):
+    write_json(folder / "cost.json", COST)
+    cost = Results(folder).cost
+    cost["encodec"]["6"] = dict(cost["encodec"]["3"])
+    write_json(folder / "cost.json", cost)
+    path = pareto(Results(folder), folder / "p.png")
+    assert is_png(path)
+    assert report.mean_value(Results(folder), "enc6-ft", "clean", "pesq") is None
+
+
 def test_the_figures_of_an_empty_folder_say_not_run_instead_of_drawing_zeros(tmp_path):
     results = Results(tmp_path)
     for make, name in ((loss_curves, "a.png"), (pareto, "b.png")):
