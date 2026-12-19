@@ -27,24 +27,35 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def download(url: str, destination: Path) -> dict[str, object]:
-    """Stream url to destination through a .part file; return its size and SHA-256."""
+def download(
+    url: str, destination: Path, max_bytes: int | None = None
+) -> dict[str, object]:
+    """Stream url to a .part file, then move it; stop after max_bytes when given."""
     check_url(url)
-    digest, size = hashlib.sha256(), 0
+    digest, size, cut = hashlib.sha256(), 0, False
     part = destination.with_name(destination.name + ".part")
     try:
         with (
             urllib.request.urlopen(url, timeout=60) as response,
             part.open("wb") as out,
         ):
-            while chunk := response.read(CHUNK_BYTES):
+            while True:
+                room = CHUNK_BYTES if max_bytes is None else max_bytes - size
+                chunk = response.read(min(CHUNK_BYTES, room))
+                if not chunk:
+                    cut = max_bytes is not None and size == max_bytes
+                    break
                 out.write(chunk)
                 digest.update(chunk)
                 size += len(chunk)
+            cut = cut and bool(response.read(1))
         part.replace(destination)
     finally:
         part.unlink(missing_ok=True)
-    return {"url": url, "bytes": size, "sha256": digest.hexdigest()}
+    info: dict[str, object] = {"url": url, "bytes": size, "sha256": digest.hexdigest()}
+    if cut:
+        info["partial"] = True
+    return info
 
 
 def member_is_safe(member: tarfile.TarInfo, root: Path) -> bool:
@@ -56,20 +67,27 @@ def member_is_safe(member: tarfile.TarInfo, root: Path) -> bool:
     )
 
 
-def extract_archive(archive: Path, root: Path) -> int:
-    """Extract a tar.gz under root, refusing a member that would leave root."""
+def extract_archive(archive: Path, root: Path, partial: bool = False) -> int:
+    """Extract a tar.gz under root; a partial archive loses the member it ends in."""
     root.mkdir(parents=True, exist_ok=True)
     options = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
-    count = 0
+    count, current = 0, None
     with tarfile.open(archive, "r:gz") as tar:
-        for member in tar:
-            if not member_is_safe(member, root):
-                raise ValueError(
-                    f"{archive.name}: member {member.name!r} leaves {root} "
-                    "or is not a plain file or folder"
-                )
-            tar.extract(member, root, **options)
-            count += 1
+        try:
+            for member in tar:
+                if not member_is_safe(member, root):
+                    raise ValueError(
+                        f"{archive.name}: member {member.name!r} leaves {root} "
+                        "or is not a plain file or folder"
+                    )
+                current = member
+                tar.extract(member, root, **options)
+                current, count = None, count + 1
+        except (EOFError, tarfile.ReadError):
+            if not partial:
+                raise
+            if current is not None and current.isfile():
+                (root / current.name).unlink(missing_ok=True)
     return count
 
 
@@ -88,6 +106,7 @@ def prepare(
     subsets: tuple[str, ...] = SUBSETS,
     base_url: str = BASE_URL,
     keep_archives: bool = False,
+    max_bytes: int | None = None,
 ) -> Path:
     """Download and extract each missing subset, and record what was downloaded."""
     root.mkdir(parents=True, exist_ok=True)
@@ -111,8 +130,8 @@ def prepare(
                 "sha256": file_sha256(archive),
             }
         else:
-            info = download(f"{base_url}{subset}.tar.gz", archive)
-        info["members"] = extract_archive(archive, root)
+            info = download(f"{base_url}{subset}.tar.gz", archive, max_bytes)
+        info["members"] = extract_archive(archive, root, bool(info.get("partial")))
         record[subset] = info
         record_path.write_text(json.dumps(record, indent=1) + "\n")
         if not keep_archives:
@@ -133,8 +152,21 @@ def main(argv: list[str] | None = None) -> int:
         "--base-url", default=BASE_URL, help="folder that holds the archives"
     )
     parser.add_argument("--keep-archives", action="store_true")
+    parser.add_argument(
+        "--max-bytes",
+        type=int,
+        help="stop each download after this many bytes and keep the files read so far",
+    )
     args = parser.parse_args(argv)
-    print(prepare(args.root, tuple(args.subsets), args.base_url, args.keep_archives))
+    print(
+        prepare(
+            args.root,
+            tuple(args.subsets),
+            args.base_url,
+            args.keep_archives,
+            args.max_bytes,
+        )
+    )
     return 0
 
 

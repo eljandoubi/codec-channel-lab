@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import os
 import tarfile
 
 import pytest
@@ -87,6 +88,56 @@ def test_a_folder_with_audio_and_no_finished_extraction_is_refused_not_skipped(
     with pytest.raises(ValueError, match="no finished extraction of test-clean"):
         prepare_script.prepare(root, ("test-clean",), f"file://{folder}/")
     assert not (root / "downloads.json").exists()
+
+
+def test_a_download_stops_at_max_bytes_and_says_it_is_partial(tmp_path, prepare_script):
+    source = tmp_path / "source.bin"
+    source.write_bytes(os.urandom(3000))
+    url = f"file://{source}"
+    cut = prepare_script.download(url, tmp_path / "cut.bin", max_bytes=1000)
+    expected = source.read_bytes()[:1000]
+    assert (tmp_path / "cut.bin").read_bytes() == expected
+    assert cut["bytes"] == 1000 and cut["partial"] is True
+    assert cut["sha256"] == hashlib.sha256(expected).hexdigest()
+    exact = prepare_script.download(url, tmp_path / "exact.bin", max_bytes=3000)
+    assert exact["bytes"] == 3000 and "partial" not in exact
+    whole = prepare_script.download(url, tmp_path / "whole.bin")
+    assert whole["bytes"] == 3000 and "partial" not in whole
+
+
+def test_a_cut_archive_keeps_the_members_read_whole_and_drops_the_one_it_ends_in(
+    tmp_path, prepare_script
+):
+    folder = "LibriSpeech/test-clean/3000/1"
+    payloads = {f"{folder}/{n}.flac": os.urandom(50_000) for n in "abcd"}
+    archive = tmp_path / "cut.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        for name, data in payloads.items():
+            add_member(tar, name, data)
+    raw = archive.read_bytes()
+    archive.write_bytes(raw[: len(raw) * 6 // 10])
+    root = tmp_path / "data"
+    assert prepare_script.extract_archive(archive, root, partial=True) == 2
+    kept = sorted((root / folder).glob("*.flac"))
+    assert [p.name for p in kept] == ["a.flac", "b.flac"]
+    assert all(p.read_bytes() == payloads[f"{folder}/{p.name}"] for p in kept)
+    with pytest.raises((EOFError, tarfile.ReadError)):
+        prepare_script.extract_archive(archive, tmp_path / "strict")
+
+
+def test_a_partial_download_is_recorded_as_partial_and_the_next_run_skips_it(
+    tmp_path, prepare_script, served, capsys
+):
+    folder, archive = served
+    root = tmp_path / "data"
+    cut = len(archive.read_bytes()) * 9 // 10
+    prepare_script.prepare(root, ("test-clean",), f"file://{folder}/", max_bytes=cut)
+    record = json.loads((root / "downloads.json").read_text())["test-clean"]
+    assert record["partial"] is True and record["bytes"] == cut
+    assert record["sha256"] == hashlib.sha256(archive.read_bytes()[:cut]).hexdigest()
+    assert 0 < len(build_manifest(root, "test-clean")) <= 4
+    prepare_script.prepare(root, ("test-clean",), f"file://{folder}/")
+    assert "test-clean: already extracted, skipped" in capsys.readouterr().out
 
 
 def test_an_archive_left_by_an_earlier_run_is_reused_not_downloaded_again(

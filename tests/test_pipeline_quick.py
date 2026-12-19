@@ -90,7 +90,8 @@ def test_the_listing_orders_the_fine_tunes_before_the_evaluation_that_needs_them
     first_ft = next(i for i, c in enumerate(flat) if c.startswith("chan-finetune"))
     ft_eval = next(i for i, c in enumerate(flat) if "enc3-ft" in c and "chan-eval" in c)
     assert flat[0].startswith("python scripts/prepare_data.py")
-    assert flat[1].startswith("python scripts/audit_split.py")
+    assert flat[1].startswith("python scripts/prepare_data.py")
+    assert flat[2].startswith("python scripts/audit_split.py")
     assert first_ft < ft_eval
     assert flat[-2].startswith("chan-report") and flat[-1].startswith("chan-figures")
 
