@@ -76,6 +76,19 @@ def test_a_subset_that_is_already_there_is_skipped_without_a_download(
     assert "test-clean: already extracted, skipped" in capsys.readouterr().out
 
 
+def test_a_folder_with_audio_and_no_finished_extraction_is_refused_not_skipped(
+    tmp_path, prepare_script, served
+):
+    folder, _ = served
+    root = tmp_path / "data"
+    leftover = root / "LibriSpeech" / "test-clean" / "3000" / "1"
+    leftover.mkdir(parents=True)
+    (leftover / "3000-1-0000.flac").write_bytes(b"cut short")
+    with pytest.raises(ValueError, match="no finished extraction of test-clean"):
+        prepare_script.prepare(root, ("test-clean",), f"file://{folder}/")
+    assert not (root / "downloads.json").exists()
+
+
 def test_an_archive_left_by_an_earlier_run_is_reused_not_downloaded_again(
     tmp_path, prepare_script, served
 ):

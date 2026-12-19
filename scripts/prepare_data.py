@@ -78,6 +78,11 @@ def has_audio(root: Path, subset: str) -> bool:
     return folder.is_dir() and next(folder.glob("*/*/*.flac"), None) is not None
 
 
+def is_complete(root: Path, subset: str, record: dict[str, dict]) -> bool:
+    """True when an extraction finished and was recorded; a lone file is not enough."""
+    return "members" in record.get(subset, {}) and has_audio(root, subset)
+
+
 def prepare(
     root: Path,
     subsets: tuple[str, ...] = SUBSETS,
@@ -89,9 +94,15 @@ def prepare(
     record_path = root / "downloads.json"
     record = json.loads(record_path.read_text()) if record_path.exists() else {}
     for subset in subsets:
-        if has_audio(root, subset):
+        if is_complete(root, subset, record):
             print(f"{subset}: already extracted, skipped", flush=True)
             continue
+        if has_audio(root, subset):
+            raise ValueError(
+                f"{root / 'LibriSpeech' / subset} holds audio but {record_path.name} "
+                f"has no finished extraction of {subset}; it may be partial. "
+                "Remove the folder to download the subset again."
+            )
         archive = root / f"{subset}.tar.gz"
         if archive.exists():
             info = {
