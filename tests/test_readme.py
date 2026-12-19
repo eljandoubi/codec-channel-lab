@@ -21,12 +21,13 @@ def entry_points():
     return tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
 
 
-def test_the_sections_follow_the_outline_and_none_reports_results():
+def test_the_sections_follow_the_outline():
     headings = re.findall(r"^## (.+)$", README, flags=re.M)
     assert headings == [
         "What is in the repo",
         "Reproduce",
         "Method notes",
+        "Results",
         "Limits",
         "License",
     ]

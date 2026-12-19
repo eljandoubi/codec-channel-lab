@@ -13,7 +13,7 @@ if [ "${1:-}" != "--quick" ]; then
 # Opus needs libopus: install the libopus0 package, then pip install opuslib
 # --max-bytes cuts the train-clean-100 download after its first speakers, --lr 3e-4
 # was chosen on the validation loss (results/lr_trials) and --limit-utts 60 keeps the
-# first 30 speakers of the seeded draw, so that the study fits a free GPU session
+# first 30 speakers of the seeded draw, so that the study fits one small machine
 python scripts/prepare_data.py --root data --subsets test-clean dev-clean
 python scripts/prepare_data.py --root data --subsets train-clean-100 --max-bytes 1007681536
 python scripts/audit_split.py data
@@ -23,8 +23,9 @@ chan-finetune --name ftclean_nq4 --n-q 4 --damage none --lr 3e-4 --data data
 chan-finetune --name ft_nq2 --n-q 2 --lr 3e-4 --data data
 chan-finetune --name ftclean_nq2 --n-q 2 --damage none --lr 3e-4 --data data
 chan-eval --data data --limit-utts 60 --systems enc1.5-ft enc1.5-ftclean enc3-ft enc3-ftclean
-chan-cost
-python scripts/check_alignment.py --data data
+chan-cost --repeats 11 --warmup 3
+python scripts/check_alignment.py --data data --systems input opus6 opus12 --n 20 --tolerance 2 --out results/alignment_opus.json
+python scripts/check_alignment.py --data data --systems input enc1.5-repeat enc3-repeat enc6-repeat enc1.5-ft enc3-ft --n 20 --out results/alignment.json
 chan-report
 chan-figures --data data --limit-utts 60
 EOF
