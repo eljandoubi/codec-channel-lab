@@ -318,9 +318,18 @@ def state_dict_sha256(state: Mapping[str, torch.Tensor]) -> str:
     return digest.hexdigest()
 
 
+def settle_weight_norm(model: EncodecModel) -> EncodecModel:
+    """One forward pass without a graph, so that the model can be deep-copied."""
+    device = next(model.parameters()).device
+    # a fresh weight-norm weight keeps a graph, which deepcopy refuses
+    with torch.no_grad():
+        model.decode(model.encode(torch.zeros(1, 1, CODEC_RATE // 10, device=device)))
+    return model
+
+
 def load_encodec(device: str = "cpu") -> EncodecModel:
     """The pretrained 24 kHz EnCodec from the library's own download, in eval mode."""
-    return EncodecModel.encodec_model_24khz().to(device).eval()
+    return settle_weight_norm(EncodecModel.encodec_model_24khz().to(device).eval())
 
 
 def choose_device(name: str = "auto") -> str:

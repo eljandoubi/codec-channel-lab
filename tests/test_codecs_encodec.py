@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 import torch
 import torchaudio.functional as taf
+from encodec import EncodecModel
 from torch import nn
 
 from codec_channel import codecs as codecs_module
@@ -20,6 +21,7 @@ from codec_channel.codecs import (
     lost_frames,
     match_output_level,
     random_encodec,
+    settle_weight_norm,
     state_dict_sha256,
 )
 from codec_channel.conditions import CONDITIONS, Condition, pair_seed
@@ -36,6 +38,16 @@ def rms(x):
 def frames(values):
     """A (1, 1, F) embedding with one value per frame."""
     return torch.tensor(values, dtype=torch.float32).reshape(1, 1, -1)
+
+
+def test_a_fresh_model_cannot_be_copied_until_its_weights_are_settled():
+    model = EncodecModel._get_model(
+        [1.5, 3.0], 24000, 1, True, "weight_norm", False, None, "fresh"
+    )
+    with pytest.raises(RuntimeError, match="graph leaves"):
+        copy.deepcopy(model)
+    copied = copy.deepcopy(settle_weight_norm(model))
+    assert sum(p.numel() for p in copied.decoder.parameters()) == 7_426_018
 
 
 def reference(model, x, n_q, condition=CONDITIONS["clean"], seed=0, decoder=None):
