@@ -46,23 +46,23 @@ The study itself: `scripts/run_all.sh` prints these commands in order and runs n
 ```
 python scripts/prepare_data.py --root data
 python scripts/audit_split.py data
-chan-eval --data data --systems input opus6 opus12 enc1.5-zero enc1.5-repeat enc1.5-interp enc3-zero enc3-repeat enc3-interp enc6-repeat
-chan-finetune --name ft_nq4 --n-q 4 --data data
-chan-finetune --name ftclean_nq4 --n-q 4 --damage none --data data
-chan-finetune --name ft_nq2 --n-q 2 --data data
-chan-finetune --name ftclean_nq2 --n-q 2 --damage none --data data
-chan-eval --data data --systems enc1.5-ft enc1.5-ftclean enc3-ft enc3-ftclean
+chan-eval --data data --limit-utts 60 --systems input opus6 opus12 enc1.5-zero enc1.5-repeat enc1.5-interp enc3-zero enc3-repeat enc3-interp enc6-repeat
+chan-finetune --name ft_nq4 --n-q 4 --lr 3e-4 --data data
+chan-finetune --name ftclean_nq4 --n-q 4 --damage none --lr 3e-4 --data data
+chan-finetune --name ft_nq2 --n-q 2 --lr 3e-4 --data data
+chan-finetune --name ftclean_nq2 --n-q 2 --damage none --lr 3e-4 --data data
+chan-eval --data data --limit-utts 60 --systems enc1.5-ft enc1.5-ftclean enc3-ft enc3-ftclean
 chan-cost
 python scripts/check_alignment.py --data data
 chan-report
-chan-figures --data data
+chan-figures --data data --limit-utts 60
 ```
 
 `chan-finetune` and `chan-eval` take a CUDA device when one is present (`--device`). Both can be stopped and run again: a fine-tune continues from `models/<name>/step.pt` when its settings match (`--stop-at` stops after a step, `--restart` discards the checkpoint), and an evaluation skips the conditions already in `results/eval_<system>.json` and refuses to extend a file made with other settings unless `--overwrite` is given. `chan-eval --limit-utts K` evaluates K utterances instead of 80.
 
 ## Method notes
 
-**Data.** The three LibriSpeech subsets (CC BY 4.0) have disjoint speakers. Fine-tuning crops of 1.0 s come from train-clean-100 and 64 fixed validation crops from dev-clean. The evaluation set comes from test-clean only: 80 utterances of 3 to 8 s, at most two per speaker, drawn with a generator seeded with 0, so it is a function of the manifest and not of the machine. The speaker is the bootstrap group. `data.py` refuses to read a file for a purpose its subset does not serve, and `scripts/audit_split.py` fails when a speaker or an id is in two subsets or the evaluation set holds a file outside test-clean.
+**Data.** The three LibriSpeech subsets (CC BY 4.0) have disjoint speakers. Fine-tuning crops of 1.0 s come from train-clean-100 and 64 fixed validation crops from dev-clean. The evaluation set comes from test-clean only: 80 utterances of 3 to 8 s by default, at most two per speaker, drawn with a generator seeded with 0, so it is a function of the manifest and not of the machine. `--limit-utts 60` keeps the first 60 of that draw, which is 30 speakers with two utterances each, and the reported run uses it. The speaker is the bootstrap group. `data.py` refuses to read a file for a purpose its subset does not serve, and `scripts/audit_split.py` fails when a speaker or an id is in two subsets or the evaluation set holds a file outside test-clean. In the reported run the train-clean-100 download was stopped after its first 1,007,681,536 bytes, so the fine-tuning crops come from the 40 speakers (4,352 files) stored first in that archive; the three files written last were deleted in case the cut had truncated them. `scripts/prepare_data.py` downloads whole archives, so a run from scratch trains on all the speakers of train-clean-100 and its numbers will differ.
 
 **Channel.** A packet is 40 ms, which is three EnCodec frames or one Opus frame. For an utterance and a condition the loss mask is drawn at packet resolution from a generator seeded with a SHA-256 hash of the base seed, the utterance id and the condition id, so every system sees the same loss pattern. `loss05` to `loss50` lose packets independently at 5 to 50 percent. `burst10`, `burst20` and `burst20_long` use a Gilbert-Elliott chain that loses packets only in its bad state, with 10, 20 and 20 percent mean loss and mean bursts of 4, 4 and 10 packets. `ber1e-3`, `ber1e-2` and `ber5e-2` flip every bit of every EnCodec token (10 bits each), or of every Opus packet byte with its header, independently. `white20`, `white10`, `white0`, `babble10` and `babble0` add white noise or the sum of four other evaluation utterances at the stated SNR, exact over the whole utterance. `reverb03` and `reverb06` convolve with a synthetic response of 0.3 or 0.6 s reverberation time at a direct-to-reverberant ratio of 5 dB and restore the RMS. `phone` is a zero-phase band-pass of 300 to 3400 Hz. `noise10_loss10` adds 10 dB of white noise before the codec and then loses 10 percent of the packets. `loss50`, `burst20_long` and `ber5e-2` lie outside the training range of the fine-tune.
 
@@ -70,7 +70,7 @@ chan-figures --data data
 
 **Opus.** libopus through opuslib at 16 kHz, VOIP application, constant bitrate, complexity 10, no FEC, no DTX, 40 ms frames. A lost packet is decoded as an empty packet so libopus runs its own concealment. Bit errors flip bits of the packet bytes with no protection. Encoder lookahead is compensated so output and input line up (`scripts/check_alignment.py` measures the lag). libopus picks the audio bandwidth, so at 6 kbps it may code less than the full 8 kHz band, which lowers wideband PESQ. Tables give the bitrate measured from the packet sizes.
 
-**Fine-tuning.** Encoder and quantizer are frozen, and a digest of their tensors is checked before and after training. A frozen copy of the original decoder is the teacher and runs on the undamaged tokens. The student starts as a copy of the same decoder and receives the damaged tokens with the lost frames set to zero. Its target is the teacher's output and not the clean waveform: the student learns to produce what the unchanged receiver would have produced from an intact stream, so it is never trained to improve on the codec itself, only to undo the damage. The loss is a multi-resolution STFT loss (spectral convergence and log-magnitude L1 at FFT sizes 512, 1024 and 2048, hop a quarter of the size) plus a waveform L1 term, both with weight 1. Training uses AdamW with learning rate 1e-4 and weight decay 0.01. The rate warms up over 200 steps, then decays by a cosine to 10 percent, and gradients are clipped at 1.0. A run has 4,000 steps of 16 crops, uses fp16 autocast with a gradient scaler on CUDA only, and stops on a non-finite loss. The seed is 0 and each run is trained once.
+**Fine-tuning.** Encoder and quantizer are frozen, and a digest of their tensors is checked before and after training. A frozen copy of the original decoder is the teacher and runs on the undamaged tokens. The student starts as a copy of the same decoder and receives the damaged tokens with the lost frames set to zero. Its target is the teacher's output and not the clean waveform: the student learns to produce what the unchanged receiver would have produced from an intact stream, so it is never trained to improve on the codec itself, only to undo the damage. The loss is a multi-resolution STFT loss (spectral convergence and log-magnitude L1 at FFT sizes 512, 1024 and 2048, hop a quarter of the size) plus a waveform L1 term, both with weight 1. Training uses AdamW with weight decay 0.01 and, by default, learning rate 1e-4. The study sets `--lr 3e-4`, which gave the lower validation loss of the two rates after 1,000 steps at n_q 4 (`results/lr_trials`). The rate warms up over 200 steps, then decays by a cosine to 10 percent, and gradients are clipped at 1.0. A run has 4,000 steps of 16 crops, uses fp16 autocast with a gradient scaler on CUDA only, and stops on a non-finite loss. The seed is 0 and each run is trained once.
 
 **Training mixture.** Each sample draws its own condition:
 
@@ -98,8 +98,8 @@ The draws are `Condition` objects and the damage goes through `damage_stream`, t
 
 - The channels are simulated (independent and Gilbert-Elliott loss, independent bit flips), not network traces.
 - PESQ and STOI are objective scores and UTMOS is a predictor; none of them is a listening test.
-- There is one neural codec family and one training seed for each fine-tune, so there is no spread over seeds.
-- The evaluation set is 80 read utterances, at most two per speaker, at 16 kHz.
+- There is one neural codec family and one training seed for each fine-tune, so there is no spread over seeds, and the learning rate was picked from two values.
+- The evaluation set is 60 read utterances from 30 speakers at 16 kHz, so the intervals over speakers are wide, and the fine-tuning speakers are the 40 of a partial train-clean-100 download.
 - Costs are fp32 numbers on a general-purpose CPU; there is no embedded or int8 build.
 - The Opus runs use one libopus configuration (VOIP, constant bitrate, 40 ms packets) and the bandwidth libopus picks.
 

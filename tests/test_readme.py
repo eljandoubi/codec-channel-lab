@@ -101,6 +101,7 @@ def test_the_training_settings_in_the_readme_are_the_defaults_of_the_command():
     for phrase in (
         "4,000 steps of 16 crops",
         "learning rate 1e-4",
+        "`--lr 3e-4`",
         "weight decay 0.01",
         "warms up over 200 steps",
         "to 10 percent",

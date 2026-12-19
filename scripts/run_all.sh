@@ -11,18 +11,20 @@ PYTHON="${PYTHON:-python}"
 if [ "${1:-}" != "--quick" ]; then
     cat <<'EOF'
 # Opus needs libopus: install the libopus0 package, then pip install opuslib
+# --lr 3e-4 was chosen on the validation loss (results/lr_trials); --limit-utts 60
+# keeps the first 30 speakers of the seeded draw so the study fits a free GPU session
 python scripts/prepare_data.py --root data
 python scripts/audit_split.py data
-chan-eval --data data --systems input opus6 opus12 enc1.5-zero enc1.5-repeat enc1.5-interp enc3-zero enc3-repeat enc3-interp enc6-repeat
-chan-finetune --name ft_nq4 --n-q 4 --data data
-chan-finetune --name ftclean_nq4 --n-q 4 --damage none --data data
-chan-finetune --name ft_nq2 --n-q 2 --data data
-chan-finetune --name ftclean_nq2 --n-q 2 --damage none --data data
-chan-eval --data data --systems enc1.5-ft enc1.5-ftclean enc3-ft enc3-ftclean
+chan-eval --data data --limit-utts 60 --systems input opus6 opus12 enc1.5-zero enc1.5-repeat enc1.5-interp enc3-zero enc3-repeat enc3-interp enc6-repeat
+chan-finetune --name ft_nq4 --n-q 4 --lr 3e-4 --data data
+chan-finetune --name ftclean_nq4 --n-q 4 --damage none --lr 3e-4 --data data
+chan-finetune --name ft_nq2 --n-q 2 --lr 3e-4 --data data
+chan-finetune --name ftclean_nq2 --n-q 2 --damage none --lr 3e-4 --data data
+chan-eval --data data --limit-utts 60 --systems enc1.5-ft enc1.5-ftclean enc3-ft enc3-ftclean
 chan-cost
 python scripts/check_alignment.py --data data
 chan-report
-chan-figures --data data
+chan-figures --data data --limit-utts 60
 EOF
     exit 0
 fi
