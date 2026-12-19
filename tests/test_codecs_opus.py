@@ -89,6 +89,26 @@ def test_an_encoder_that_starts_with_fec_or_dtx_on_is_refused(fake, switch):
         OpusCodec(6000, lib=fake).settings()
 
 
+def test_a_switch_without_a_property_is_read_through_the_control_call(fake):
+    del fake.Encoder.dtx
+    calls = []
+
+    def encoder_ctl(state, getter):
+        calls.append((state, getter))
+        return 0
+
+    fake.api = SimpleNamespace(
+        ctl=SimpleNamespace(get_dtx="get-dtx"),
+        encoder=SimpleNamespace(encoder_ctl=encoder_ctl),
+    )
+    fake.Encoder.encoder_state = "state"
+    assert OpusCodec(6000, lib=fake).details()["dtx"] == 0
+    assert calls == [("state", "get-dtx")] * 2
+    fake.api.encoder.encoder_ctl = lambda state, getter: 1
+    with pytest.raises(RuntimeError, match="starts with dtx on"):
+        OpusCodec(6000, lib=fake).new_encoder()
+
+
 def test_the_codec_reports_the_dtx_switch_and_the_libopus_version(fake):
     codec = OpusCodec(6000, lib=fake)
     assert codec.details() == {"dtx": 0, "libopus": "unknown"}

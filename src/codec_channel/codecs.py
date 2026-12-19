@@ -232,6 +232,14 @@ def decode_or_conceal(
     return fit_length(np.frombuffer(raw, dtype=np.int16), PACKET_SAMPLES_16K)
 
 
+def libopus_switch(lib: Any, encoder: Any, name: str) -> int:
+    """An on/off control of the encoder; opuslib 3.0.1 has no dtx property."""
+    if hasattr(encoder, name):
+        return getattr(encoder, name)
+    getter = getattr(lib.api.ctl, f"get_{name}")
+    return lib.api.encoder.encoder_ctl(encoder.encoder_state, getter)
+
+
 class OpusCodec:
     """libopus at a constant bitrate with 40 ms packets and its own concealment."""
 
@@ -250,7 +258,7 @@ class OpusCodec:
         # opuslib 3.0.1 cannot write these two switches (its setters drop the value
         # or call the getter), so they are read back: libopus starts with both off
         for name in ("inband_fec", "dtx"):
-            if getattr(encoder, name) != 0:
+            if libopus_switch(self.lib, encoder, name) != 0:
                 raise RuntimeError(f"the libopus encoder starts with {name} on")
         return encoder
 
@@ -272,7 +280,8 @@ class OpusCodec:
             version = self.lib.api.info.get_version_string().decode()
         except Exception:
             version = "unknown"
-        return {"dtx": self.new_encoder().dtx, "libopus": version}
+        encoder = self.new_encoder()
+        return {"dtx": libopus_switch(self.lib, encoder, "dtx"), "libopus": version}
 
     def process_full(
         self,
