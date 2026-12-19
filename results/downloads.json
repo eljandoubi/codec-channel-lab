@@ -1,0 +1,21 @@
+{
+ "test-clean": {
+  "url": "https://openslr.elda.org/resources/12/test-clean.tar.gz",
+  "bytes": 346663984,
+  "sha256": "39fde525e59672dc6d1551919b1478f724438a95aa55f874b576be21967e6c23",
+  "members": 2840
+ },
+ "dev-clean": {
+  "url": "https://openslr.elda.org/resources/12/dev-clean.tar.gz",
+  "bytes": 337926286,
+  "sha256": "76f87d090650617fca0cac8f88b9416e0ebf80350acb97b343a85fa903728ab3",
+  "members": 2943
+ },
+ "train-clean-100": {
+  "url": "https://openslr.elda.org/resources/12/train-clean-100.tar.gz",
+  "bytes": 1007681536,
+  "sha256": "1ff9885b9fc2c77c079c635030c64b8c59a43a42ee6b8a708a3bd50fb17afd0a",
+  "partial": true,
+  "members": 4579
+ }
+}

@@ -1,0 +1,131 @@
+{
+ "run": {
+  "commit": "e74e102540522dfa11f22d6f4631c37bbd0f5183",
+  "dirty": null,
+  "versions": {
+   "python": "3.13.18",
+   "torch": "2.14.1+cpu",
+   "torchaudio": "2.11.0+cpu",
+   "numpy": "2.4.6",
+   "scipy": "1.16.3",
+   "soundfile": "0.14.0",
+   "encodec": "0.1.1",
+   "pesq": "0.0.4",
+   "pystoi": "0.4.1",
+   "opuslib": "3.0.1",
+   "matplotlib": "3.10.0"
+  },
+  "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+  "device": "cpu",
+  "gpu": null,
+  "cuda": null,
+  "torch_threads": 1
+ },
+ "load_average": [
+  1.5498046875,
+  1.56201171875,
+  1.82568359375
+ ],
+ "weights": "pretrained",
+ "weights_sha256": "367a731ddd068912c59b0f277f3374bc0173d150a354cb7fdf0bd9d0db90de58",
+ "timing": {
+  "seconds": 5.0,
+  "repeats": 11,
+  "warmup": 3,
+  "cpu_threads": 1
+ },
+ "encodec": {
+  "1.5": {
+   "n_q": 2,
+   "bitrate_kbps": 1.5,
+   "encoder_parameters": 7425792,
+   "decoder_parameters": 7426018,
+   "quantizer_parameters": 0,
+   "codebook_floats": 262144,
+   "encoder_gmac_per_second": 1.5094272,
+   "encoder_network_gmac_per_second": 1.4897664,
+   "decoder_gmac_per_second": 1.4897664,
+   "size_mb_fp32": 60.455816,
+   "counted_seconds": 5.0,
+   "rtf": {
+    "cpu_1_thread": {
+     "encode": 0.15188416439996216,
+     "decode": 0.15176463900006637,
+     "roundtrip_16k": 0.2937456874000418
+    }
+   }
+  },
+  "3": {
+   "n_q": 4,
+   "bitrate_kbps": 3.0,
+   "encoder_parameters": 7425792,
+   "decoder_parameters": 7426018,
+   "quantizer_parameters": 0,
+   "codebook_floats": 524288,
+   "encoder_gmac_per_second": 1.529088,
+   "encoder_network_gmac_per_second": 1.4897664,
+   "decoder_gmac_per_second": 1.4897664,
+   "size_mb_fp32": 61.504392,
+   "counted_seconds": 5.0,
+   "rtf": {
+    "cpu_1_thread": {
+     "encode": 0.15838131580003392,
+     "decode": 0.14762989219998418,
+     "roundtrip_16k": 0.28856544259997463
+    }
+   }
+  },
+  "6": {
+   "n_q": 8,
+   "bitrate_kbps": 6.0,
+   "encoder_parameters": 7425792,
+   "decoder_parameters": 7426018,
+   "quantizer_parameters": 0,
+   "codebook_floats": 1048576,
+   "encoder_gmac_per_second": 1.5684096,
+   "encoder_network_gmac_per_second": 1.4897664,
+   "decoder_gmac_per_second": 1.4897664,
+   "size_mb_fp32": 63.601544,
+   "counted_seconds": 5.0,
+   "rtf": {
+    "cpu_1_thread": {
+     "encode": 0.1626985621998756,
+     "decode": 0.147458270000061,
+     "roundtrip_16k": 0.2880706120000468
+    }
+   }
+  }
+ },
+ "opus": {
+  "6": {
+   "encode": 0.021612606799862988,
+   "decode": 0.00237146119998215,
+   "roundtrip_16k": 0.026447779599948262,
+   "encoder_settings": {
+    "bitrate_bps": 6000,
+    "vbr": 0,
+    "complexity": 10,
+    "inband_fec": 0,
+    "lookahead": 104,
+    "frame_samples": 640,
+    "dtx": 0,
+    "libopus": "libopus 1.4"
+   }
+  },
+  "12": {
+   "encode": 0.050598654200075546,
+   "decode": 0.0027024514000004276,
+   "roundtrip_16k": 0.042731154000102835,
+   "encoder_settings": {
+    "bitrate_bps": 12000,
+    "vbr": 0,
+    "complexity": 10,
+    "inband_fec": 0,
+    "lookahead": 104,
+    "frame_samples": 640,
+    "dtx": 0,
+    "libopus": "libopus 1.4"
+   }
+  }
+ }
+}
