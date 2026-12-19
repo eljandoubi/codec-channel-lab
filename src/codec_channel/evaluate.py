@@ -396,11 +396,11 @@ def main(argv: list[str] | None = None) -> int:
             args.overwrite,
         )
         for system, (codec, extra) in built.items():
-            todo = [CONDITIONS[c] for c in PLAN[system] if c in wanted]
-            if not todo:
+            planned = [CONDITIONS[c] for c in PLAN[system] if c in wanted]
+            if not planned:
                 say(f"{system}: none of the requested conditions is in its plan")
                 continue
-            say(f"{evaluation.run_system(system, codec, extra, todo)}")
+            say(f"{evaluation.run_system(system, codec, extra, planned)}")
     return 0
 
 
