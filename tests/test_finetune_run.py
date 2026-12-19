@@ -88,10 +88,11 @@ def test_the_control_differs_from_the_fine_tune_only_in_its_damage(runs):
 
 def test_the_control_starts_at_its_own_optimum(runs):
     control = runs["ftclean"]
-    # on clean tokens the student equals the teacher up to rounding, which is 2e-6
-    # on Linux CPU kernels and exactly zero on others
+    # on clean tokens the student equals the teacher up to rounding: exactly zero
+    # on some kernels and 2e-6 on Linux CPU kernels, against 1.1 for the damaged
+    # run. Later losses are not pinned: Adam turns a rounding-sized gradient into
+    # a full step, so a control can leave the optimum at the first update.
     assert control["train_loss"][0] < 1e-5
-    assert control["train_loss"][1] < 1e-3
 
 
 def test_the_crop_digest_depends_on_the_step_the_order_and_the_crops(manifests):
