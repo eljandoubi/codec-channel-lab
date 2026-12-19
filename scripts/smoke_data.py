@@ -43,11 +43,11 @@ def make_tree(
     return Path(root)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="folder that will hold LibriSpeech/")
     parser.add_argument("--seed", type=int, default=0)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     print(make_tree(args.root, seed=args.seed))
 
 
