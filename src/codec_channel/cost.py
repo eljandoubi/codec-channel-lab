@@ -1,9 +1,14 @@
 """Cost of a codec: parameters, multiply-accumulates per second, real-time factor."""
 
+import argparse
 import copy
+import os
 import statistics
+import sys
 import time
 from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -11,7 +16,17 @@ from encodec import EncodecModel
 from torch import nn
 from torch.utils.flop_counter import FlopCounterMode
 
-from codec_channel.codecs import PACKET_SECONDS, SAMPLE_RATE, OpusCodec
+from codec_channel.codecs import (
+    PACKET_SECONDS,
+    SAMPLE_RATE,
+    WEIGHT_SOURCES,
+    OpusCodec,
+    OpusUnavailable,
+    choose_device,
+    get_encodec,
+    state_dict_sha256,
+)
+from codec_channel.records import run_record, write_json
 from codec_channel.synthetic import voice_like
 
 COUNT_SECONDS = 5.0
@@ -170,3 +185,65 @@ def model_cost(model: EncodecModel, n_q: int, seconds: float = COUNT_SECONDS) ->
         "size_mb_fp32": (encoder + decoder + floats) * BYTES_PER_FLOAT / 1e6,
         "counted_seconds": seconds,
     }
+
+
+def cost_report(
+    model: EncodecModel,
+    device: str,
+    seconds: float = COUNT_SECONDS,
+    repeats: int = TIMED_RUNS,
+    warmup: int = WARMUP_RUNS,
+) -> dict[str, Any]:
+    """Cost of the three EnCodec bitrates and the two Opus bitrates, as plain data."""
+    timing = {"seconds": seconds, "repeats": repeats, "warmup": warmup}
+    rows = {}
+    for n_q in (2, 4, 8):
+        row = model_cost(model, n_q, seconds)
+        row["rtf"] = {"cpu_1_thread": encodec_rtf(model, n_q, "cpu", 1, **timing)}
+        if device.startswith("cuda"):
+            row["rtf"]["cuda"] = encodec_rtf(model, n_q, device, 1, **timing)
+        rows[f"{row['bitrate_kbps']:g}"] = row
+    try:
+        opus: dict[str, Any] = {}
+        for bitrate in (6000, 12000):
+            codec = OpusCodec(bitrate)
+            opus[f"{bitrate // 1000}"] = opus_rtf(codec, **timing)
+    except OpusUnavailable as error:
+        opus = {"available": False, "reason": str(error)}
+    return {"encodec": rows, "opus": opus}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="chan-cost",
+        description="Parameters, GMAC per second and real-time factor.",
+    )
+    parser.add_argument("--out", type=Path, default=Path("results/cost.json"))
+    parser.add_argument("--device", default="auto", help="auto, cpu or cuda")
+    parser.add_argument("--weights", choices=WEIGHT_SOURCES, default="pretrained")
+    parser.add_argument("--seconds", type=float, default=COUNT_SECONDS)
+    parser.add_argument("--repeats", type=int, default=TIMED_RUNS)
+    parser.add_argument("--warmup", type=int, default=WARMUP_RUNS)
+    args = parser.parse_args(argv)
+    device = choose_device(args.device)
+    model = get_encodec(args.weights, device)
+    payload = {
+        "run": run_record(device),
+        "load_average": os.getloadavg(),
+        "weights": args.weights,
+        "weights_sha256": state_dict_sha256(model.state_dict()),
+        "timing": {
+            "seconds": args.seconds,
+            "repeats": args.repeats,
+            "warmup": args.warmup,
+            "cpu_threads": 1,
+        },
+        **cost_report(model, device, args.seconds, args.repeats, args.warmup),
+    }
+    write_json(args.out, payload)
+    print(args.out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
