@@ -562,7 +562,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--val-crops", type=int, default=defaults.val_crops)
     parser.add_argument("--ckpt-every", type=int, default=defaults.ckpt_every)
     parser.add_argument("--seed", type=int, default=defaults.seed)
-    parser.add_argument("--device", default="auto", help="auto, cpu or cuda")
+    parser.add_argument("--device", default="auto", help="auto, cpu, mps or cuda")
     parser.add_argument(
         "--weights",
         choices=WEIGHT_SOURCES,

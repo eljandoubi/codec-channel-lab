@@ -3,9 +3,13 @@ import subprocess
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from codec_channel.conditions import CONDITIONS, PLAN
 from codec_channel.evaluate import EVAL_UTTERANCES
+from codec_channel.evaluate import main as evaluate_main
 from codec_channel.finetune import Settings
+from codec_channel.finetune import main as finetune_main
 from codec_channel.losses import FFT_SIZES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -123,3 +127,10 @@ def test_the_license_section_says_what_the_weights_and_the_model_card_are():
     text = section("License")
     assert "Apache-2.0" in text and "MIT-licensed" in text
     assert "not redistributed" in text and "model card states no license" in text
+
+
+def test_the_two_long_commands_name_mps_in_their_device_help(capsys):
+    for main in (evaluate_main, finetune_main):
+        with pytest.raises(SystemExit):
+            main(["--help"])
+        assert "mps" in capsys.readouterr().out
