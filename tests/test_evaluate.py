@@ -113,6 +113,30 @@ def test_the_input_reference_on_clean_scores_the_perfect_values(evaluation):
     assert entry["kbps"] == [None] * 3
 
 
+def test_the_babble_pool_of_an_utterance_holds_no_utterance_of_its_speaker(
+    tmp_path, smoke_root
+):
+    utterances, wavs = load_eval_set(smoke_root, 80)
+    assert len({u.speaker for u in utterances}) < len(utterances)
+    seen = []
+
+    class Spy(InputOnly):
+        def process_full(self, wav16k, condition, rng_seed, pool=None):
+            seen.append(pool)
+            return super().process_full(wav16k, condition, rng_seed, pool)
+
+    with Scorer(0) as scorer:
+        run = Evaluation(utterances, wavs, scorer, tmp_path, log=lambda _: None)
+        run.run_condition(Spy(), CONDITIONS["clean"])
+    assert len(seen) == len(utterances)
+    for utt, pool in zip(utterances, seen, strict=True):
+        expected = [
+            w for u, w in zip(utterances, wavs, strict=True) if u.speaker != utt.speaker
+        ]
+        assert len(pool) == len(expected) < len(utterances) - 1
+        assert all(a is b for a, b in zip(pool, expected, strict=True))
+
+
 def test_noise_lowers_every_score_below_the_clean_reference(evaluation):
     path = evaluation.run_system(
         "input", InputOnly(), {}, conditions("clean", "white0")
@@ -222,25 +246,6 @@ def test_every_system_sees_the_same_lost_packets_as_the_hand_computed_mask(
     ]
     assert lost["repeat"] == lost["zero"] == expected
     assert sum(expected) > 0
-
-
-def test_the_pool_for_babble_noise_holds_the_other_utterances_only(
-    evaluation, eval_inputs
-):
-    utterances, wavs = eval_inputs
-    seen = []
-
-    class Spy(InputOnly):
-        def process_full(self, wav, condition, seed, pool=None):
-            seen.append((wav, pool))
-            return super().process_full(wav, condition, seed, pool)
-
-    evaluation.run_system("input", Spy(), {}, conditions("clean"))
-    assert len(seen) == 3
-    for i, (wav, pool) in enumerate(seen):
-        assert wav is wavs[i]
-        assert len(pool) == 2
-        assert not any(other is wav for other in pool)
 
 
 class FixedMos:

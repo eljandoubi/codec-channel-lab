@@ -222,7 +222,7 @@ class Evaluation:
             others = [
                 w
                 for u, w in zip(self.utterances, self.wavs, strict=True)
-                if u is not utt
+                if u.speaker != utt.speaker
             ]
             done = codec.process_full(
                 wav, condition, pair_seed(BASE_SEED, utt.id, condition), others
