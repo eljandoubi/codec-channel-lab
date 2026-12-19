@@ -690,12 +690,17 @@ def spectrograms(examples: dict[str, np.ndarray | str], path: Path) -> Path:
 
 
 def decode_examples(
-    models_dir: Path, data_root: Path, weights: str, device: str, utterance: str | None
+    models_dir: Path,
+    data_root: Path,
+    weights: str,
+    device: str,
+    utterance: str | None,
+    n_utterances: int = EVAL_UTTERANCES,
 ) -> dict[str, np.ndarray | str]:
     """The clean utterance and three receivers at 20 percent loss, same packets."""
     model = get_encodec(weights, device)
     digest = state_dict_sha256(model.state_dict())
-    utterances, wavs = load_eval_set(data_root, EVAL_UTTERANCES)
+    utterances, wavs = load_eval_set(data_root, n_utterances)
     ids = [u.id for u in utterances]
     if utterance is not None and utterance not in ids:
         raise ValueError(f"{utterance} is not in the evaluation set")
@@ -726,9 +731,20 @@ def figures_main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--utterance", help="evaluation utterance id, default the first"
     )
+    parser.add_argument(
+        "--limit-utts",
+        type=int,
+        default=EVAL_UTTERANCES,
+        help="size of the evaluation set the example comes from (as in chan-eval)",
+    )
     args = parser.parse_args(argv)
     examples = decode_examples(
-        args.models, args.data, args.weights, choose_device(args.device), args.utterance
+        args.models,
+        args.data,
+        args.weights,
+        choose_device(args.device),
+        args.utterance,
+        args.limit_utts,
     )
     results = Results(args.results)
     paths = [

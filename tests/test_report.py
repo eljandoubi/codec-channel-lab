@@ -441,6 +441,20 @@ def test_an_utterance_outside_the_evaluation_set_is_refused(smoke_root, models):
         decode_examples(models, smoke_root, "random", "cpu", "1-2-3")
 
 
+def test_the_example_comes_from_the_smaller_evaluation_set_when_one_is_asked(
+    smoke_root, models
+):
+    full, _ = load_eval_set(smoke_root, 80)
+    small, wavs = load_eval_set(smoke_root, 4)
+    assert len(small) < len(full)
+    left_out = next(u.id for u in full if u.id not in {s.id for s in small})
+    examples = decode_examples(models, smoke_root, "random", "cpu", None, 4)
+    assert list(examples)[0] == f"clean {small[0].id}"
+    assert np.array_equal(examples[f"clean {small[0].id}"], wavs[0])
+    with pytest.raises(ValueError, match="not in the evaluation set"):
+        decode_examples(models, smoke_root, "random", "cpu", left_out, 4)
+
+
 def test_the_figures_command_writes_the_three_pngs_and_prints_their_paths(
     folder, smoke_root, models, capsys
 ):
@@ -453,3 +467,22 @@ def test_the_figures_command_writes_the_three_pngs_and_prints_their_paths(
     assert printed == [str(folder / n) for n in names]
     for name in names:
         assert is_png(folder / name) and (folder / name).stat().st_size < 300_000
+
+
+def test_the_figures_command_hands_the_evaluation_size_to_the_example(
+    folder, smoke_root, models, monkeypatch
+):
+    write_json(folder / "cost.json", COST)
+    seen = []
+    real = report.decode_examples
+
+    def spy(*args):
+        seen.append(args[-1])
+        return real(*args)
+
+    monkeypatch.setattr(report, "decode_examples", spy)
+    base = ["--results", str(folder), "--models", str(models)]
+    base += ["--data", str(smoke_root), "--weights", "random", "--device", "cpu"]
+    assert figures_main(base) == 0
+    assert figures_main([*base, "--limit-utts", "4"]) == 0
+    assert seen == [80, 4]
