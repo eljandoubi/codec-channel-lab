@@ -133,3 +133,62 @@ CONDITIONS: Mapping[str, Condition] = MappingProxyType(
 )
 
 OUTSIDE_TRAINING_RANGE = frozenset({"loss50", "burst20_long", "ber5e-2"})
+
+INPUT_CONDITIONS = (
+    "clean",
+    "white20",
+    "white10",
+    "white0",
+    "babble10",
+    "babble0",
+    "reverb03",
+    "reverb06",
+    "phone",
+)
+LOSS_CONDITIONS = (
+    "loss05",
+    "loss10",
+    "loss20",
+    "loss30",
+    "loss50",
+    "burst10",
+    "burst20",
+    "burst20_long",
+    "noise10_loss10",
+)
+BIT_ERROR_CONDITIONS = ("ber1e-3", "ber1e-2", "ber5e-2")
+CONTROL_CONDITIONS = ("clean", *LOSS_CONDITIONS, *BIT_ERROR_CONDITIONS)
+ALL_CONDITIONS = tuple(CONDITIONS)
+
+# Which system is run on which conditions. The frozen decoder gives the same
+# output in the zero, repeat and interp modes when no packet is lost, so zero and
+# interp are run on the nine conditions with packet loss only.
+PLAN: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "input": INPUT_CONDITIONS,
+        "opus6": ALL_CONDITIONS,
+        "opus12": ALL_CONDITIONS,
+        "enc1.5-zero": LOSS_CONDITIONS,
+        "enc1.5-repeat": ALL_CONDITIONS,
+        "enc1.5-interp": LOSS_CONDITIONS,
+        "enc1.5-ft": ALL_CONDITIONS,
+        "enc1.5-ftclean": CONTROL_CONDITIONS,
+        "enc3-zero": LOSS_CONDITIONS,
+        "enc3-repeat": ALL_CONDITIONS,
+        "enc3-interp": LOSS_CONDITIONS,
+        "enc3-ft": ALL_CONDITIONS,
+        "enc3-ftclean": CONTROL_CONDITIONS,
+        "enc6-repeat": ALL_CONDITIONS,
+    }
+)
+SAME_AS_REPEAT = "same as repeat"
+NOT_RUN = "not run"
+
+
+def cell_status(system: str, condition: str) -> str:
+    """planned, same as repeat (frozen modes without loss), or not run."""
+    if condition in PLAN[system]:
+        return "planned"
+    if system.endswith(("-zero", "-interp")):
+        return SAME_AS_REPEAT
+    return NOT_RUN
