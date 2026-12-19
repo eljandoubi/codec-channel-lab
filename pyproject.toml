@@ -28,6 +28,7 @@ dev = ["pytest", "ruff"]
 
 [project.scripts]
 chan-finetune = "codec_channel.finetune:main"
+chan-eval = "codec_channel.evaluate:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
