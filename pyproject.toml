@@ -30,6 +30,8 @@ dev = ["pytest", "ruff"]
 chan-finetune = "codec_channel.finetune:main"
 chan-eval = "codec_channel.evaluate:main"
 chan-cost = "codec_channel.cost:main"
+chan-report = "codec_channel.report:report_main"
+chan-figures = "codec_channel.report:figures_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
