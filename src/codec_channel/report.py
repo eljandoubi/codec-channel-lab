@@ -424,8 +424,8 @@ def notes(results: Results) -> list[str]:
         )
     if any(dirty for _, dirty in commits):
         found.append(
-            "Some files were made from a tree with uncommitted changes in src "
-            "or scripts."
+            "Some files were made from a tree with uncommitted changes in src, "
+            "scripts or pyproject.toml."
         )
     for ft, control in FT_PAIRS.values():
         a, b = results.finetune.get(ft), results.finetune.get(control)
