@@ -30,6 +30,16 @@ def audit_script():
 
 
 @pytest.fixture(scope="session")
+def prepare_script():
+    return load_script("prepare_data")
+
+
+@pytest.fixture(scope="session")
+def alignment_script():
+    return load_script("check_alignment")
+
+
+@pytest.fixture(scope="session")
 def smoke_root(tmp_path_factory, smoke_script):
     return smoke_script.make_tree(tmp_path_factory.mktemp("librispeech"))
 
